@@ -10,7 +10,7 @@ keywords = ["ptrace", "concurrency", "race-condition", "linux", "testing"]
 categories = ["command-line-utilities", "development-tools::debugging", "development-tools::testing"]
 
 [dependencies]
-cpp_demangle = "0.4"
+cpp_demangle = "0.6"
 gimli = "0.31"
 libc = "0.2"
 object = "0.36"
