@@ -11,7 +11,7 @@ categories = ["command-line-utilities", "development-tools::debugging", "develop
 
 [dependencies]
 cpp_demangle = "0.4"
-gimli = "0.31"
+gimli = "0.34"
 libc = "0.2"
 object = "0.36"
 rustc-demangle = "0.1"
