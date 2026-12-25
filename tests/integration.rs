@@ -1,0 +1,402 @@
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+static TMP_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+fn make_temp_dir(label: &str) -> PathBuf {
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "racepin_test_{}_{}_{}",
+        label,
+        std::process::id(),
+        seq
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
+    dir
+}
+
+fn racepin_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_racepin"))
+}
+
+fn compile_cpp(dir: &Path, name: &str, source: &str, extra_flags: &[&str]) -> PathBuf {
+    let src_path = dir.join(format!("{name}.cpp"));
+    let bin_path = dir.join(name);
+    fs::write(&src_path, source).expect("write cpp source");
+    let mut cmd = Command::new("g++");
+    cmd.arg("-std=c++17")
+        .arg("-O0")
+        .arg("-g")
+        .arg("-pthread")
+        .args(extra_flags)
+        .arg(&src_path)
+        .arg("-o")
+        .arg(&bin_path);
+    let out = cmd.output().expect("invoke g++");
+    assert!(
+        out.status.success(),
+        "g++ failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    bin_path
+}
+
+#[test]
+fn test_struct_user_debugreg_offset() {
+    let dir = make_temp_dir("offset");
+    let src = r#"
+#include <cstddef>
+#include <cstdio>
+#include <sys/user.h>
+int main() {
+    std::printf("%zu\n", offsetof(struct user, u_debugreg[0]));
+    return 0;
+}
+"#;
+    let bin = compile_cpp(&dir, "check_off", src, &[]);
+    let out = Command::new(&bin).output().expect("run check_off");
+    assert!(out.status.success());
+    let off: usize = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .expect("parse offset");
+    assert_eq!(off, 848, "struct user u_debugreg[0] offset must match 848");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_barrier_reproduces_check_then_act_race() {
+    let dir = make_temp_dir("barrier_race");
+    let src = r#"
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <mutex>
+#include <thread>
+
+std::mutex mu;
+int balance = 100;
+
+extern "C" __attribute__((noinline)) void before_deduct() {
+    asm volatile("" ::: "memory");
+}
+
+extern "C" __attribute__((noinline)) void concurrent_withdraw() {
+    asm volatile("" ::: "memory");
+}
+
+void thread_a() {
+    bool ok = false;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        ok = (balance >= 80);
+    }
+    if (ok) {
+        before_deduct();
+        std::lock_guard<std::mutex> lk(mu);
+        balance -= 80;
+    }
+}
+
+void thread_b() {
+    // Delay slightly so natively thread_a always finishes long before thread_b runs.
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    concurrent_withdraw();
+    std::lock_guard<std::mutex> lk(mu);
+    if (balance >= 80) {
+        balance -= 80;
+    }
+}
+
+int main() {
+    std::thread ta(thread_a);
+    std::thread tb(thread_b);
+    ta.join();
+    tb.join();
+    if (balance < 0) {
+        std::fprintf(stderr, "OVERDRAFT_BUG balance=%d\n", balance);
+        return 42;
+    }
+    return 0;
+}
+"#;
+    let bin = compile_cpp(&dir, "bank_race", src, &[]);
+
+    // 1. Verify native runs pass cleanly (race is hidden without racepin).
+    for _ in 0..5 {
+        let out = Command::new(&bin).output().expect("run native bank_race");
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "native run unexpectedly failed without racepin"
+        );
+    }
+
+    // 2. Verify `racepin symbols` discovers both functions.
+    let sym_out = Command::new(racepin_bin())
+        .args(["symbols", bin.to_str().unwrap(), "--filter", "deduct", "--json"])
+        .output()
+        .expect("run racepin symbols");
+    assert!(sym_out.status.success());
+    let syms: Value = serde_json::from_slice(&sym_out.stdout).expect("parse symbols json");
+    assert!(
+        syms.as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["raw_name"] == "before_deduct"),
+        "expected before_deduct in symbols output: {syms}"
+    );
+
+    // 3. Run with `racepin barrier --release-order b-first --gap-ms 25`: 100% deterministic reproduction!
+    for trial in 0..3 {
+        let out = Command::new(racepin_bin())
+            .args([
+                "barrier",
+                "--point-a",
+                "before_deduct",
+                "--point-b",
+                "concurrent_withdraw",
+                "--hold-ms",
+                "2000",
+                "--release-order",
+                "b-first",
+                "--gap-ms",
+                "25",
+                "--json",
+                "--",
+                bin.to_str().unwrap(),
+            ])
+            .output()
+            .expect("run racepin barrier");
+        assert!(
+            out.status.success(),
+            "trial {trial}: racepin failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let receipt: Value = serde_json::from_slice(&out.stdout).expect("parse receipt json");
+        assert_eq!(receipt["verdict"], "triggered", "receipt: {receipt}");
+        assert!(
+            receipt["rendezvous_count"].as_u64().unwrap() >= 1,
+            "receipt: {receipt}"
+        );
+        assert_eq!(
+            receipt["exit_code"].as_i64(),
+            Some(42),
+            "expected overdraft exit code 42 on trial {trial}, receipt: {receipt}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_tight_loop_50_hits_no_retrap() {
+    let dir = make_temp_dir("loop50");
+    let src = r#"
+#include <cstdio>
+
+static volatile int sink = 0;
+
+extern "C" __attribute__((noinline)) void hot_step(int i) {
+    sink += i;
+}
+
+int main() {
+    for (int i = 0; i < 50; ++i) {
+        hot_step(i);
+    }
+    return sink == 1225 ? 0 : 1;
+}
+"#;
+    let bin = compile_cpp(&dir, "loop50", src, &[]);
+    let out = Command::new(racepin_bin())
+        .args([
+            "delay",
+            "--point",
+            "hot_step",
+            "--delay-ms",
+            "0",
+            "--json",
+            "--",
+            bin.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run racepin delay on loop50");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let receipt: Value = serde_json::from_slice(&out.stdout).expect("parse receipt json");
+    assert_eq!(receipt["verdict"], "triggered");
+    assert_eq!(receipt["total_hits"].as_u64(), Some(50), "receipt: {receipt}");
+    assert_eq!(receipt["exit_code"].as_i64(), Some(0));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_barrier_timeout_auto_releases_safely() {
+    let dir = make_temp_dir("timeout");
+    let src = r#"
+extern "C" __attribute__((noinline)) void point_a() {
+    asm volatile("" ::: "memory");
+}
+extern "C" __attribute__((noinline)) void never_called() {
+    asm volatile("" ::: "memory");
+}
+int main() {
+    point_a();
+    return 0;
+}
+"#;
+    let bin = compile_cpp(&dir, "only_a", src, &[]);
+    let t0 = Instant::now();
+    let out = Command::new(racepin_bin())
+        .args([
+            "barrier",
+            "--point-a",
+            "point_a",
+            "--point-b",
+            "never_called",
+            "--hold-ms",
+            "150",
+            "--json",
+            "--",
+            bin.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run racepin barrier timeout");
+    let elapsed = t0.elapsed();
+    assert!(out.status.success());
+    assert!(
+        elapsed >= Duration::from_millis(120) && elapsed < Duration::from_secs(3),
+        "unexpected timeout duration: {elapsed:?}"
+    );
+    let receipt: Value = serde_json::from_slice(&out.stdout).expect("parse receipt json");
+    assert_eq!(receipt["verdict"], "not_triggered", "receipt: {receipt}");
+    assert_eq!(receipt["rendezvous_count"].as_u64(), Some(0));
+    assert_eq!(receipt["timeout_releases"].as_u64(), Some(1));
+    assert_eq!(receipt["hits_by_slot"][0].as_u64(), Some(1));
+    assert_eq!(receipt["hits_by_slot"][1].as_u64(), Some(0));
+    assert_eq!(receipt["exit_code"].as_i64(), Some(0));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_hold_external_control_dir_release() {
+    let dir = make_temp_dir("hold_ctrl");
+    let ctrl_dir = dir.join("ctrl");
+    let src = r#"
+extern "C" __attribute__((noinline)) void checkpoint() {
+    asm volatile("" ::: "memory");
+}
+int main() {
+    checkpoint();
+    return 0;
+}
+"#;
+    let bin = compile_cpp(&dir, "hold_target", src, &[]);
+
+    let bin_str = bin.to_string_lossy().into_owned();
+    let ctrl_str = ctrl_dir.to_string_lossy().into_owned();
+    let rp = racepin_bin();
+    let handle = std::thread::spawn(move || {
+        Command::new(rp)
+            .args([
+                "hold",
+                "--point",
+                "checkpoint",
+                "--control-dir",
+                &ctrl_str,
+                "--hold-ms",
+                "5000",
+                "--json",
+                "--",
+                &bin_str,
+            ])
+            .output()
+            .expect("run racepin hold")
+    });
+
+    // Wait for ready.json to appear.
+    let ready_path = ctrl_dir.join("ready.json");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !ready_path.exists() {
+        assert!(Instant::now() < deadline, "timed out waiting for ready.json");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let ready_json: Value =
+        serde_json::from_str(&fs::read_to_string(&ready_path).unwrap()).unwrap();
+    assert_eq!(ready_json["hit_count"].as_u64(), Some(1));
+    assert!(ready_json["tid"].as_i64().unwrap() > 0);
+
+    // Hold briefly, then release via control file.
+    std::thread::sleep(Duration::from_millis(40));
+    fs::write(ctrl_dir.join("release"), "go\n").expect("write release file");
+
+    let out = handle.join().expect("join racepin hold");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let receipt: Value = serde_json::from_slice(&out.stdout).expect("parse receipt json");
+    assert_eq!(receipt["verdict"], "triggered", "receipt: {receipt}");
+    assert_eq!(receipt["external_releases"].as_u64(), Some(1));
+    assert_eq!(receipt["timeout_releases"].as_u64(), Some(0));
+    assert_eq!(receipt["exit_code"].as_i64(), Some(0));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_dwarf_file_line_pie_and_non_pie() {
+    let dir = make_temp_dir("dwarf_pie");
+    let src = r#"
+volatile int x = 0;
+int main() {
+    x = 1;
+    x = 2; // line 5
+    x = 3;
+    return x == 3 ? 0 : 1;
+}
+"#;
+    for (name, flags) in [
+        ("pie_bin", vec!["-fPIE", "-pie"]),
+        ("nopie_bin", vec!["-fno-pie", "-no-pie"]),
+    ] {
+        let bin = compile_cpp(&dir, name, src, &flags);
+        let loc = format!("{name}.cpp:5");
+        let out = Command::new(racepin_bin())
+            .args([
+                "delay",
+                "--point",
+                &loc,
+                "--delay-ms",
+                "10",
+                "--json",
+                "--",
+                bin.to_str().unwrap(),
+            ])
+            .output()
+            .expect("run racepin on dwarf line");
+        assert!(
+            out.status.success(),
+            "{name} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let receipt: Value = serde_json::from_slice(&out.stdout).expect("parse receipt json");
+        assert_eq!(receipt["verdict"], "triggered", "{name} receipt: {receipt}");
+        assert_eq!(receipt["total_hits"].as_u64(), Some(1), "{name} receipt: {receipt}");
+        assert_eq!(receipt["points"][0]["kind"], "dwarf_line");
+        assert_eq!(receipt["exit_code"].as_i64(), Some(0));
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
