@@ -1,45 +1,65 @@
-# racepin
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img alt="racepin" src="assets/logo-light.svg" width="240">
+  </picture>
+</p>
 
-**Unprivileged, zero-recompile Linux x86_64 thread race window amplifier and rendezvous barrier** built on `ptrace` (`PTRACE_SEIZE`) and per-thread hardware debug registers (`DR0`–`DR3`).
+<p align="center">
+  <strong>Unprivileged, zero-recompile Linux x86_64 thread race window amplifier and rendezvous barrier.</strong><br>
+  Built on <code>ptrace (PTRACE_SEIZE)</code> and per-thread hardware debug registers (<code>DR0–DR3</code>).
+</p>
 
-[![CI](https://github.com/RunTwice/racepin/actions/workflows/ci.yml/badge.svg)](https://github.com/RunTwice/racepin/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/RunTwice/racepin/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/RunTwice/racepin/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/RunTwice/racepin/releases"><img alt="Release" src="https://img.shields.io/github/v/release/RunTwice/racepin"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue.svg"></a>
+  <img alt="Linux x86_64" src="https://img.shields.io/badge/platform-Linux%20x86__64-0f172a">
+</p>
 
-## Why `racepin`?
+<p align="center">
+  <img src="assets/demo.svg" alt="racepin demo: turning a 0/5 hidden check-then-act race into a 100% deterministic failure" width="800">
+</p>
 
-Concurrency bugs—check-then-act races, TOCTOU windows, lock-free interleavings, ABA bugs, and teardown/use-after-free races—often hide in nanosecond timing windows. Adding `sleep()` calls requires editing and recompiling the target, while software `INT3` breakpoints patch shared executable memory and race across threads.
+> Using an AI coding agent? Point it at [`llms.txt`](llms.txt) or [`skills/racepin/SKILL.md`](skills/racepin/SKILL.md) for the exact CLI and anti-false-green receipt contract.
 
-`racepin` uses Linux x86_64 **per-thread hardware execution breakpoints (`DR0`–`DR3`)**:
+## Why `racepin` instead of ...?
 
-- **Zero recompile, zero source edits**: target any compiled Linux x86_64 binary (C, C++, Rust, Go) by symbol name (mangled or demangled), `symbol+0xoffset`, DWARF `file:line`, or hex address.
-- **Unprivileged**: works without `root` on standard `yama.ptrace_scope=1` hosts by spawning the target command directly.
-- **Per-thread isolation**: stepping a thread over a hardware breakpoint only clears that single thread's local `DR7` enable bit, so concurrent threads never miss hits.
-- **Deterministic two-point rendezvous**: freeze Thread A at Point A until Thread B reaches Point B, then release in a chosen order (`b-first`, `a-first`, or `together`) with a controlled `--gap-ms` and hard timeout auto-release so tests never deadlock.
-- **Machine-readable JSON receipts**: distinguishes `verdict: "triggered"` from `verdict: "not_triggered"` (anti-false-green verification for CI and coding agents).
+| Approach | Needs recompile? | Needs root? | Deterministic thread order? | Trade-off |
+| --- | --- | --- | --- | --- |
+| **`racepin`** | **No** | **No** (spawn mode) | **Yes** (`barrier` + `--release-order`) | Linux x86_64 only; up to 4 hardware slots (`DR0–DR3`) |
+| `sleep()` / stress loops | Yes | No | No (flaky) | Slow, pollutes prod code, rarely reproduces tight windows |
+| ThreadSanitizer / `-race` | Yes | No | No (observes what happens) | Finds *unprotected* accesses, cannot force rare interleavings |
+| `rr` (record/replay) | No | Usually no | Replay only (chaos mode helps) | High overhead; hard to force one specific A→B ordering |
+| `bpftrace` `uprobe` | No | **Yes** (root/CAP_BPF) | Delay only | Cannot pair two threads at a rendezvous barrier |
+| `gdb` breakpoint scripts | No | No (spawn mode) | Fragile | `INT3` patches shared text memory and slows all threads |
 
-## Install & Build
+## Install
 
-Requires Linux x86_64 and Rust 1.75+.
+**Prebuilt Linux x86_64 binary** (from [Releases](https://github.com/RunTwice/racepin/releases)):
+
+```bash
+TAG=v0.1.1
+curl -sSL "https://github.com/RunTwice/racepin/releases/download/${TAG}/racepin-${TAG}-x86_64-unknown-linux-gnu.tar.gz" | tar -xz
+install -m 755 "racepin-${TAG}-x86_64-unknown-linux-gnu/racepin" ~/.local/bin/racepin
+```
+
+**Or build from source with Cargo:**
 
 ```bash
 cargo install --git https://github.com/RunTwice/racepin
-# or build locally:
-cargo build --release
 ```
 
-## Quick Start
+## Quick Start & Runnable Examples
 
-### 1. Discover breakpoint locations
+- **[`examples/01-cpp-check-then-act/`](examples/01-cpp-check-then-act/)** — Natively passes 5/5 runs; `racepin barrier --release-order b-first --gap-ms 25` triggers `OVERDRAFT_BUG` (exit `42`) deterministically.
+- **[`examples/02-cross-process-hold/`](examples/02-cross-process-hold/)** — Pauses a worker via `hold`, waits for `ready.json`, performs an external action, and releases via a control file.
 
 ```bash
+# Discover breakpoint locations (mangled or demangled C++/Rust symbols)
 racepin symbols ./my_server --filter withdraw --json
-```
 
-### 2. Force a two-thread race with `barrier`
-
-Suppose Thread A checks `balance >= 80`, calls `before_deduct()`, and deducts `80`, while Thread B concurrently runs `concurrent_withdraw()` 10ms later. Natively the race never occurs; with `racepin`:
-
-```bash
+# Force a two-thread rendezvous and deterministic release order
 racepin barrier \
   --point-a before_deduct \
   --point-b concurrent_withdraw \
@@ -47,45 +67,39 @@ racepin barrier \
   --release-order b-first \
   --gap-ms 25 \
   --json -- ./bank_race
-```
 
-Thread A pauses at `before_deduct`, Thread B arrives at `concurrent_withdraw`, `racepin` releases B first, waits `25ms`, then releases A—turning a flaky race into a 100% deterministic failure.
-
-### 3. Widen a single critical section with `delay`
-
-```bash
+# Widen a single DWARF file:line window (PIE and non-PIE supported)
 racepin delay --point src/cache.cpp:142 --delay-ms 30 --json -- ./cache_test
-```
 
-### 4. Coordinate across separate processes with `hold`
-
-```bash
+# Coordinate externally across separate processes
 racepin hold --point commit_prepare --control-dir /tmp/rp --hold-ms 5000 --json -- ./worker
-# External coordinator waits for /tmp/rp/ready.json, injects the colliding action,
-# then releases the paused thread:
+# Wait for /tmp/rp/ready.json, trigger colliding request, then:
 touch /tmp/rp/release
 ```
 
-### 5. Attach to an existing PID (`attach`)
+## FAQ
 
-```bash
-racepin attach --pid 12345 --duration-ms 5000 --point handle_req --delay-ms 20 --json
-```
+### How do I reproduce a Linux C++ or Rust race condition without recompiling or root?
+Spawn the binary under `racepin barrier` or `racepin delay`. Because `racepin` uses `PTRACE_SEIZE` on a child process it spawns, it works unprivileged under standard `yama.ptrace_scope=1` hosts and places per-thread `DR0–DR3` execution breakpoints without modifying source code or binary instructions.
 
-> **Note on `yama.ptrace_scope=1`:** Linux restricts non-root `PTRACE_SEIZE` on unrelated existing PIDs unless `ptrace_scope=0`, `CAP_SYS_PTRACE` is granted, or the target calls `prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY)`. Spawning via `racepin delay/barrier/hold ... -- <cmd>` works unprivileged under `ptrace_scope=1`.
+### Why didn't `racepin attach --pid <PID>` work without root?
+Under Linux `yama.ptrace_scope=1`, non-root tracers cannot attach to unrelated running processes unless the target calls `prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY)`, `ptrace_scope` is `0`, or the tracer has `CAP_SYS_PTRACE`. Use spawn mode (`racepin delay/barrier/hold ... -- <cmd>`) when unprivileged.
+
+### How does `racepin` prevent false-green test results?
+Every command emits a JSON receipt with `verdict: "triggered"` or `"not_triggered"` alongside `hits_by_slot` and `rendezvous_count`. An exit code of `0` with `verdict: "not_triggered"` means the breakpoint was never reached—fix the target `<LOC>` rather than assuming the code is race-free.
 
 ## Limitations
 
 - **Linux x86_64 only**: relies on x86_64 `DR0`–`DR3` debug registers via `ptrace`.
 - **Up to 4 hardware breakpoints** simultaneously (`DR0`–`DR3`).
 - **PIE and non-PIE supported** via `/proc/<pid>/maps` load-bias calculation.
-- Designed for **native binaries** (C/C++/Rust/Go); JIT-compiled runtimes that move code addresses dynamically are out of scope.
+- Designed for **native binaries** (C/C++/Rust/Go); JIT runtimes that relocate code dynamically are out of scope.
 
 ## Related Projects
 
 Part of the [RunTwice](https://github.com/RunTwice) verification toolkit:
 
-- [`RunTwice/runtwice`](https://github.com/RunTwice/runtwice) — White-box verification toolkit & playbooks for coding agents.
+- [`RunTwice/runtwice`](https://github.com/RunTwice/runtwice) — White-box verification toolkit & 12 playbooks for coding agents.
 - [`RunTwice/subsim`](https://github.com/RunTwice/subsim) — Clean-room C++17 header-only submodule deterministic simulation testing (DST) kernel.
 
 ## License

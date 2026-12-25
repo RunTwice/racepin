@@ -1,0 +1,42 @@
+# racepin
+
+> Unprivileged, zero-recompile Linux x86_64 thread race window amplifier and two-point rendezvous barrier built on ptrace (PTRACE_SEIZE) and per-thread hardware debug registers (DR0-DR3).
+
+Repository: https://github.com/RunTwice/racepin
+License: MIT
+Platform: Linux x86_64 only (no root required when spawning the target command under yama.ptrace_scope=1)
+
+## When to use racepin
+- Reproducing flaky check-then-act, TOCTOU, lock-free interleaving, ABA, or teardown/use-after-free races in compiled C, C++, Rust, or Go binaries on Linux x86_64 without editing or recompiling source code.
+- Forcing two threads to meet at Point A and Point B and releasing them in a deterministic order (`b-first`, `a-first`, `together`) with `--gap-ms`.
+- Pausing a thread inside one process (`hold`) while an external test script performs a colliding action, then releasing it via a control file.
+
+## When NOT to use racepin
+- Non-Linux or non-x86_64 targets (macOS, Windows, ARM64).
+- Detecting unknown data races across a whole codebase without a hypothesis (use ThreadSanitizer / Go `-race` / Loom / Fray instead).
+- Capturing more than 4 simultaneous hardware breakpoint slots (x86_64 has DR0-DR3).
+- JIT runtimes whose code addresses move dynamically.
+- Unprivileged `attach --pid <PID>` against an unrelated process when `/proc/sys/kernel/yama/ptrace_scope` is `1` (spawn the target via `-- <CMD>` instead).
+
+## CLI Reference
+- `racepin symbols <BIN> [--filter <SUBSTR>] [--json]`
+- `racepin delay --point <LOC> --delay-ms <MS> [--max-hits <N>] [--json] -- <CMD> [ARGS...]`
+- `racepin barrier --point-a <LOC> --point-b <LOC> --hold-ms <MS> [--release-order b-first|a-first|together] [--gap-ms <MS>] [--max-rendezvous <N>] [--json] -- <CMD> [ARGS...]`
+- `racepin hold --point <LOC> --control-dir <DIR> --hold-ms <MS> [--max-hits <N>] [--json] -- <CMD> [ARGS...]`
+- `racepin attach --pid <PID> --duration-ms <MS> (--point <LOC> --delay-ms <MS> | --point-a <LOC> --point-b <LOC> --hold-ms <MS> [--release-order ...] [--gap-ms <MS>]) [--json]`
+
+## Breakpoint Location (`<LOC>`) Formats
+- `<symbol>` — ELF function symbol (raw or demangled C++/Rust)
+- `<symbol>+0x<hex>` — Symbol plus byte offset
+- `<file>:<line>` — DWARF source file and line (requires `-g`; handles both PIE `ET_DYN` and non-PIE `ET_EXEC` via `/proc/<pid>/maps`)
+- `0x<hex>` — ELF virtual address (load bias applied) or `raw:0x<hex>`
+
+## Hold Control Protocol
+1. Wait for `<control-dir>/ready.json` (`pid`, `tid`, `point`, `matched`, `runtime_addr`, `hit_count`).
+2. Execute the colliding request/action.
+3. Create `<control-dir>/release` (auto-removed by `racepin`). Hard `--hold-ms` timeout auto-releases to avoid deadlocks.
+
+## JSON Receipt Contract (Anti-False-Green)
+- `verdict`: `"triggered"` (delay/hold: `total_hits > 0`; barrier: `rendezvous_count > 0`) or `"not_triggered"`.
+- Key fields: `mode`, `target_pid`, `binary`, `load_bias`, `points[]`, `threads_seen`, `hits_by_slot[]`, `total_hits`, `rendezvous_count`, `external_releases`, `timeout_releases`, `exit_code`, `exit_signal`, `elapsed_ms`, `hits[]`, `rendezvous[]`.
+- Never treat exit code `0` with `verdict: "not_triggered"` as proof that code is race-free; fix `<LOC>` so the breakpoint actually hits.

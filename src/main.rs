@@ -9,7 +9,7 @@ use tracer::{run_trace, ReleaseOrder, TargetSpec, TraceMode, TraceReceipt};
 
 fn print_usage() {
     eprintln!(
-        "racepin 0.1.0 - Unprivileged Linux x86_64 thread race window amplifier (ptrace + DR0-DR3)
+        "racepin 0.1.1 - Unprivileged Linux x86_64 thread race window amplifier (ptrace + DR0-DR3)
 
 USAGE:
   racepin symbols <BIN> [--filter <SUBSTR>] [--json]
@@ -93,7 +93,7 @@ fn run_cli() -> Result<i32, String> {
         return Ok(0);
     }
     if args[0] == "-V" || args[0] == "--version" {
-        println!("racepin 0.1.0");
+        println!("racepin 0.1.1");
         return Ok(0);
     }
 
