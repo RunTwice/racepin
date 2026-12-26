@@ -607,3 +607,61 @@ int main() {
     assert_eq!(receipt["exit_code"].as_i64(), Some(0));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_exit_policy_and_child_outcome() {
+    let dir = make_temp_dir("exit_policy");
+    let src = r#"
+#include <cstdlib>
+#include <cstring>
+__attribute__((noinline)) void hit_me() {
+    asm volatile("" ::: "memory");
+}
+__attribute__((noinline)) void never_called() {
+    asm volatile("" ::: "memory");
+}
+int main(int argc, char** argv) {
+    hit_me();
+    return (argc > 1 && std::strcmp(argv[1], "fail") == 0) ? 7 : 0;
+}
+"#;
+    let bin = compile_cpp(&dir, "ep_bin", src, &[]);
+    let bin_s = bin.to_str().unwrap();
+
+    // (a) triggered + child exit 0 -> strict exits 0
+    let o_ok = Command::new(racepin_bin())
+        .args(["delay", "--point", "hit_me", "--delay-ms", "1", "--exit-policy", "strict", "--json", "--", bin_s])
+        .output()
+        .expect("strict ok");
+    assert_eq!(o_ok.status.code(), Some(0), "stdout={}", String::from_utf8_lossy(&o_ok.stdout));
+    let j_ok: Value = serde_json::from_slice(&o_ok.stdout).unwrap();
+    assert_eq!(j_ok["verdict"], "triggered");
+    assert_eq!(j_ok["child_outcome"], "exited_zero");
+
+    // (b) triggered + child exit 7 -> tool exits 0, child/strict exit 7
+    for (policy, want) in [("tool", 0), ("child", 7), ("strict", 7)] {
+        let o = Command::new(racepin_bin())
+            .args(["delay", "--point", "hit_me", "--delay-ms", "1", "--exit-policy", policy, "--json", "--", bin_s, "fail"])
+            .output()
+            .expect("policy fail");
+        assert_eq!(o.status.code(), Some(want), "policy={policy} stdout={}", String::from_utf8_lossy(&o.stdout));
+        let j: Value = serde_json::from_slice(&o.stdout).unwrap();
+        assert_eq!(j["verdict"], "triggered");
+        assert_eq!(j["child_outcome"], "exited_nonzero");
+        assert_eq!(j["exit_code"], 7);
+    }
+
+    // (c) not_triggered + child exit 0 -> tool/child exit 0, strict exits 3
+    for (policy, want) in [("tool", 0), ("child", 0), ("strict", 3)] {
+        let o = Command::new(racepin_bin())
+            .args(["delay", "--point", "never_called", "--delay-ms", "1", "--exit-policy", policy, "--json", "--", bin_s])
+            .output()
+            .expect("policy miss");
+        assert_eq!(o.status.code(), Some(want), "policy={policy} stdout={}", String::from_utf8_lossy(&o.stdout));
+        let j: Value = serde_json::from_slice(&o.stdout).unwrap();
+        assert_eq!(j["verdict"], "not_triggered");
+        assert_eq!(j["child_outcome"], "exited_zero");
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -21,4 +21,4 @@ Use `racepin` when a suspected concurrency bug (check-then-act, TOCTOU, lock-fre
 
 ## Verdict Discipline
 
-Always inspect the JSON receipt: confirm `verdict == "triggered"` (and `rendezvous_count >= 1` for `barrier`). A clean exit with `verdict == "not_triggered"` means the breakpoint was never hit—fix the point location rather than assuming the code is race-free.
+Always inspect both `verdict` and `child_outcome` in the JSON receipt: `verdict == "triggered"` (and `rendezvous_count >= 1` for `barrier`) proves only that the scheduling window was hit—it does NOT assess application correctness on its own. Use `--exit-policy strict` in CI regression checks (exit `3` on `not_triggered`, propagates child exit code otherwise) or `--exit-policy child` to propagate the target process exit status. Default `--exit-policy tool` exits `0` for backward compatibility.

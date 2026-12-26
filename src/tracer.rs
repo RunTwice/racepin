@@ -84,6 +84,7 @@ pub struct TraceReceipt {
     pub timeout_releases: u64,
     pub exit_code: Option<i32>,
     pub exit_signal: Option<i32>,
+    pub child_outcome: String,
     pub elapsed_ms: u64,
     pub verdict: String,
     pub hits: Vec<HitRecord>,
@@ -840,6 +841,21 @@ pub fn run_trace(target: TargetSpec, mode: TraceMode) -> Result<TraceReceipt, St
     }
     .to_string();
 
+    let child_outcome = if exit_signal.is_some() {
+        "signaled"
+    } else if let Some(c) = exit_code {
+        if c == 0 {
+            "exited_zero"
+        } else {
+            "exited_nonzero"
+        }
+    } else if matches!(target, TargetSpec::Attach { .. }) {
+        "still_running"
+    } else {
+        "unknown"
+    }
+    .to_string();
+
     Ok(TraceReceipt {
         mode: mode_name,
         target_pid,
@@ -854,6 +870,7 @@ pub fn run_trace(target: TargetSpec, mode: TraceMode) -> Result<TraceReceipt, St
         timeout_releases,
         exit_code,
         exit_signal,
+        child_outcome,
         elapsed_ms: start_time.elapsed().as_millis() as u64,
         verdict,
         hits: hit_records,

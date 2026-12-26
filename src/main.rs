@@ -13,12 +13,13 @@ fn print_usage() {
 
 USAGE:
   racepin symbols <BIN> [--filter <SUBSTR>] [--json]
-  racepin delay   --point <LOC> --delay-ms <MS> [--max-hits <N>] [--json] -- <CMD> [ARGS...]
+  racepin delay   --point <LOC> --delay-ms <MS> [--max-hits <N>]
+                  [--exit-policy tool|child|strict] [--json] -- <CMD> [ARGS...]
   racepin barrier --point-a <LOC> --point-b <LOC> --hold-ms <MS>
                   [--release-order b-first|a-first|together] [--gap-ms <MS>]
-                  [--max-rendezvous <N>] [--json] -- <CMD> [ARGS...]
+                  [--max-rendezvous <N>] [--exit-policy tool|child|strict] [--json] -- <CMD> [ARGS...]
   racepin hold    --point <LOC> --control-dir <DIR> --hold-ms <MS>
-                  [--max-hits <N>] [--json] -- <CMD> [ARGS...]
+                  [--max-hits <N>] [--exit-policy tool|child|strict] [--json] -- <CMD> [ARGS...]
   racepin attach  --pid <PID> --duration-ms <MS> (--point <LOC> --delay-ms <MS> |
                   --point-a <LOC> --point-b <LOC> --hold-ms <MS> [--release-order ...] [--gap-ms <MS>])
                   [--json]
@@ -46,6 +47,56 @@ fn parse_u64_flag(name: &str, val: Option<&String>) -> Result<u64, String> {
         .map_err(|e| format!("invalid integer for {name} ('{s}'): {e}"))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExitPolicy {
+    Tool,
+    Child,
+    Strict,
+}
+
+fn parse_exit_policy(s: &str) -> Result<ExitPolicy, String> {
+    match s {
+        "tool" => Ok(ExitPolicy::Tool),
+        "child" => Ok(ExitPolicy::Child),
+        "strict" => Ok(ExitPolicy::Strict),
+        other => Err(format!(
+            "invalid --exit-policy '{other}' (expected tool, child, or strict)"
+        )),
+    }
+}
+
+fn child_exit_status(receipt: &TraceReceipt) -> i32 {
+    if let Some(sig) = receipt.exit_signal {
+        128 + sig
+    } else if let Some(c) = receipt.exit_code {
+        if c == 0 {
+            0
+        } else {
+            let masked = c & 0xff;
+            if masked == 0 { 1 } else { masked }
+        }
+    } else {
+        0
+    }
+}
+
+fn exit_code_for_policy(receipt: &TraceReceipt, policy: ExitPolicy) -> i32 {
+    match policy {
+        ExitPolicy::Tool => 0,
+        ExitPolicy::Child => child_exit_status(receipt),
+        ExitPolicy::Strict => {
+            if receipt.verdict != "triggered" {
+                3
+            } else if receipt.exit_code == Some(0) && receipt.exit_signal.is_none() {
+                0
+            } else {
+                let code = child_exit_status(receipt);
+                if code == 0 { 1 } else { code }
+            }
+        }
+    }
+}
+
 fn parse_release_order(s: &str) -> Result<ReleaseOrder, String> {
     match s {
         "together" => Ok(ReleaseOrder::Together),
@@ -62,9 +113,10 @@ fn emit_receipt(receipt: &TraceReceipt, as_json: bool) {
         println!("{}", serde_json::to_string_pretty(receipt).unwrap());
     } else {
         println!(
-            "racepin [{}] verdict={} pid={} threads={} hits={} rendezvous={} exit={:?} sig={:?} ({} ms)",
+            "racepin [{}] verdict={} child_outcome={} pid={} threads={} hits={} rendezvous={} exit={:?} sig={:?} ({} ms)",
             receipt.mode,
             receipt.verdict,
+            receipt.child_outcome,
             receipt.target_pid,
             receipt.threads_seen,
             receipt.total_hits,
@@ -139,6 +191,7 @@ fn run_cli() -> Result<i32, String> {
             let mut point: Option<String> = None;
             let mut delay_ms: u64 = 20;
             let mut max_hits: Option<u64> = None;
+            let mut exit_policy = ExitPolicy::Tool;
             let mut as_json = false;
             let mut i = 0;
             while i < flags.len() {
@@ -155,6 +208,11 @@ fn run_cli() -> Result<i32, String> {
                         i += 1;
                         max_hits = Some(parse_u64_flag("--max-hits", flags.get(i))?);
                     }
+                    "--exit-policy" => {
+                        i += 1;
+                        let s = flags.get(i).ok_or("missing --exit-policy")?;
+                        exit_policy = parse_exit_policy(s)?;
+                    }
                     "--json" => as_json = true,
                     other => return Err(format!("unknown flag for delay: {other}")),
                 }
@@ -170,7 +228,7 @@ fn run_cli() -> Result<i32, String> {
                 },
             )?;
             emit_receipt(&receipt, as_json);
-            Ok(0)
+            Ok(exit_code_for_policy(&receipt, exit_policy))
         }
         "barrier" => {
             let (flags, cmd_opt) = split_cmd(rest);
@@ -181,6 +239,7 @@ fn run_cli() -> Result<i32, String> {
             let mut release_order = ReleaseOrder::Together;
             let mut gap_ms: u64 = 10;
             let mut max_rendezvous: Option<u64> = None;
+            let mut exit_policy = ExitPolicy::Tool;
             let mut as_json = false;
             let mut i = 0;
             while i < flags.len() {
@@ -210,6 +269,11 @@ fn run_cli() -> Result<i32, String> {
                         i += 1;
                         max_rendezvous = Some(parse_u64_flag("--max-rendezvous", flags.get(i))?);
                     }
+                    "--exit-policy" => {
+                        i += 1;
+                        let s = flags.get(i).ok_or("missing --exit-policy")?;
+                        exit_policy = parse_exit_policy(s)?;
+                    }
                     "--json" => as_json = true,
                     other => return Err(format!("unknown flag for barrier: {other}")),
                 }
@@ -229,7 +293,7 @@ fn run_cli() -> Result<i32, String> {
                 },
             )?;
             emit_receipt(&receipt, as_json);
-            Ok(0)
+            Ok(exit_code_for_policy(&receipt, exit_policy))
         }
         "hold" => {
             let (flags, cmd_opt) = split_cmd(rest);
@@ -238,6 +302,7 @@ fn run_cli() -> Result<i32, String> {
             let mut control_dir: Option<PathBuf> = None;
             let mut hold_ms: u64 = 5000;
             let mut max_hits: Option<u64> = None;
+            let mut exit_policy = ExitPolicy::Tool;
             let mut as_json = false;
             let mut i = 0;
             while i < flags.len() {
@@ -259,6 +324,11 @@ fn run_cli() -> Result<i32, String> {
                         i += 1;
                         max_hits = Some(parse_u64_flag("--max-hits", flags.get(i))?);
                     }
+                    "--exit-policy" => {
+                        i += 1;
+                        let s = flags.get(i).ok_or("missing --exit-policy")?;
+                        exit_policy = parse_exit_policy(s)?;
+                    }
                     "--json" => as_json = true,
                     other => return Err(format!("unknown flag for hold: {other}")),
                 }
@@ -276,7 +346,7 @@ fn run_cli() -> Result<i32, String> {
                 },
             )?;
             emit_receipt(&receipt, as_json);
-            Ok(0)
+            Ok(exit_code_for_policy(&receipt, exit_policy))
         }
         "attach" => {
             let mut pid: Option<libc::pid_t> = None;
