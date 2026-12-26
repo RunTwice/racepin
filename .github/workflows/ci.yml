@@ -5,11 +5,43 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test-linux-x86_64:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
-      - name: Check formatting and compile
-        run: cargo test --verbose
+        with:
+          components: rustfmt, clippy
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Check clippy warnings
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run unit and integration tests
+        run: cargo test --locked --verbose
+      - name: Run runnable examples
+        run: |
+          set -euo pipefail
+          bash examples/01-cpp-check-then-act/run.sh
+          bash examples/02-cross-process-hold/run.sh
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.85
+      - name: Check MSRV compatibility
+        run: cargo check --locked --all-targets
+
+  ci-gate:
+    needs: [test-linux-x86_64, msrv]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check all jobs succeeded
+        run: |
+          test "${{ needs.test-linux-x86_64.result }}" = "success"
+          test "${{ needs.msrv.result }}" = "success"

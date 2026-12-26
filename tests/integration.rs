@@ -400,3 +400,172 @@ int main() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_attach_pid_hits_and_detaches_cleanly() {
+    let dir = make_temp_dir("attach_pid");
+    let ready_file = dir.join("ready");
+    let stop_file = dir.join("stop");
+    let src = r#"
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <sys/prctl.h>
+#include <thread>
+
+extern "C" __attribute__((noinline)) void attach_probe() {
+    asm volatile("" ::: "memory");
+}
+
+static bool file_exists(const char* p) {
+    std::ifstream f(p);
+    return f.good();
+}
+
+int main(int argc, char** argv) {
+    if (argc < 3) return 2;
+    const char* ready_path = argv[1];
+    const char* stop_path = argv[2];
+    prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+    {
+        std::ofstream f(ready_path);
+        f << "ok\n";
+    }
+    for (int i = 0; i < 1000 && !file_exists(stop_path); ++i) {
+        attach_probe();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    std::printf("CLEAN_EXIT\n");
+    std::fflush(stdout);
+    return 0;
+}
+"#;
+    let bin = compile_cpp(&dir, "attach_target", src, &[]);
+    let mut child = Command::new(&bin)
+        .arg(&ready_file)
+        .arg(&stop_file)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn attach_target");
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !ready_file.exists() {
+        assert!(Instant::now() < deadline, "timed out waiting for target ready file");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let pid_str = child.id().to_string();
+    let out = Command::new(racepin_bin())
+        .args([
+            "attach",
+            "--pid",
+            &pid_str,
+            "--duration-ms",
+            "250",
+            "--point",
+            "attach_probe",
+            "--delay-ms",
+            "5",
+            "--json",
+        ])
+        .output()
+        .expect("run racepin attach");
+    assert!(
+        out.status.success(),
+        "racepin attach failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let receipt: Value = serde_json::from_slice(&out.stdout).expect("parse attach receipt json");
+    assert_eq!(receipt["verdict"], "triggered", "receipt: {receipt}");
+    assert!(
+        receipt["total_hits"].as_u64().unwrap_or(0) >= 1,
+        "expected >=1 hit in attach mode, receipt: {receipt}"
+    );
+
+    // Target must still be running cleanly after detach.
+    assert!(
+        child.try_wait().expect("try_wait").is_none(),
+        "target exited unexpectedly after racepin detach"
+    );
+
+    fs::write(&stop_file, "stop\n").expect("write stop marker");
+    let finished = child.wait_with_output().expect("wait target");
+    assert!(finished.status.success(), "target failed: {:?}", finished.status);
+    assert!(
+        String::from_utf8_lossy(&finished.stdout).contains("CLEAN_EXIT"),
+        "missing CLEAN_EXIT marker: {}",
+        String::from_utf8_lossy(&finished.stdout)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_mangled_cpp_namespace_symbol() {
+    let dir = make_temp_dir("mangled_cpp");
+    let src = r#"
+static volatile int acc = 0;
+
+namespace demo {
+namespace inner {
+__attribute__((noinline)) void compute_step(int x) {
+    acc += x;
+    asm volatile("" ::: "memory");
+}
+}  // namespace inner
+}  // namespace demo
+
+int main() {
+    demo::inner::compute_step(7);
+    demo::inner::compute_step(35);
+    return acc == 42 ? 0 : 1;
+}
+"#;
+    let bin = compile_cpp(&dir, "mangled_bin", src, &[]);
+
+    let sym_out = Command::new(racepin_bin())
+        .args(["symbols", bin.to_str().unwrap(), "--filter", "compute_step", "--json"])
+        .output()
+        .expect("run racepin symbols");
+    assert!(sym_out.status.success(), "stderr: {}", String::from_utf8_lossy(&sym_out.stderr));
+    let syms: Value = serde_json::from_slice(&sym_out.stdout).expect("parse symbols json");
+    let matched = syms
+        .as_array()
+        .expect("symbols array")
+        .iter()
+        .find(|s| {
+            s["demangled"]
+                .as_str()
+                .map(|d| d.contains("demo::inner::compute_step"))
+                .unwrap_or(false)
+        })
+        .unwrap_or_else(|| panic!("expected demo::inner::compute_step in {syms}"));
+    assert!(
+        matched["raw_name"].as_str().unwrap_or("").starts_with("_Z"),
+        "expected mangled C++ raw_name starting with _Z: {matched}"
+    );
+
+    let out = Command::new(racepin_bin())
+        .args([
+            "delay",
+            "--point",
+            "demo::inner::compute_step",
+            "--delay-ms",
+            "5",
+            "--json",
+            "--",
+            bin.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run racepin delay on mangled C++ symbol");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let receipt: Value = serde_json::from_slice(&out.stdout).expect("parse receipt json");
+    assert_eq!(receipt["verdict"], "triggered", "receipt: {receipt}");
+    assert_eq!(receipt["total_hits"].as_u64(), Some(2), "receipt: {receipt}");
+    assert_eq!(receipt["exit_code"].as_i64(), Some(0));
+    let _ = fs::remove_dir_all(&dir);
+}

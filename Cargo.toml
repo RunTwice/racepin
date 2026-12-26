@@ -1,7 +1,8 @@
 [package]
 name = "racepin"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
+rust-version = "1.85"
 license = "MIT"
 description = "Unprivileged, zero-recompile Linux x86_64 thread race window amplifier and rendezvous barrier using ptrace and DR0-DR3 hardware breakpoints."
 repository = "https://github.com/RunTwice/racepin"

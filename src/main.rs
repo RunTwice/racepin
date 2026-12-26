@@ -9,7 +9,7 @@ use tracer::{run_trace, ReleaseOrder, TargetSpec, TraceMode, TraceReceipt};
 
 fn print_usage() {
     eprintln!(
-        "racepin 0.1.1 - Unprivileged Linux x86_64 thread race window amplifier (ptrace + DR0-DR3)
+        concat!("racepin ", env!("CARGO_PKG_VERSION"), " - Unprivileged Linux x86_64 thread race window amplifier (ptrace + DR0-DR3)
 
 USAGE:
   racepin symbols <BIN> [--filter <SUBSTR>] [--json]
@@ -28,7 +28,7 @@ LOC FORMATS:
   <symbol>+0x<hex>   Symbol plus byte offset
   <file>:<line>      DWARF source file and line number
   0x<hex>            ELF virtual address (PIE bias applied) or `raw:0x<hex>`
-"
+")
     );
 }
 
@@ -93,7 +93,7 @@ fn run_cli() -> Result<i32, String> {
         return Ok(0);
     }
     if args[0] == "-V" || args[0] == "--version" {
-        println!("racepin 0.1.1");
+        println!("racepin {}", env!("CARGO_PKG_VERSION"));
         return Ok(0);
     }
 

@@ -36,12 +36,12 @@
 
 ## Install
 
-**Prebuilt Linux x86_64 binary** (from [Releases](https://github.com/RunTwice/racepin/releases)):
+**Prebuilt static Linux x86_64 binary (`musl`, zero glibc dependency)** (from [Releases](https://github.com/RunTwice/racepin/releases)):
 
 ```bash
-TAG=v0.1.1
-curl -sSL "https://github.com/RunTwice/racepin/releases/download/${TAG}/racepin-${TAG}-x86_64-unknown-linux-gnu.tar.gz" | tar -xz
-install -m 755 "racepin-${TAG}-x86_64-unknown-linux-gnu/racepin" ~/.local/bin/racepin
+TAG=v0.1.2
+curl -sSL "https://github.com/RunTwice/racepin/releases/download/${TAG}/racepin-${TAG}-x86_64-unknown-linux-musl.tar.gz" | tar -xz
+install -m 755 "racepin-${TAG}-x86_64-unknown-linux-musl/racepin" ~/.local/bin/racepin
 ```
 
 **Or build from source with Cargo:**
@@ -91,6 +91,7 @@ Every command emits a JSON receipt with `verdict: "triggered"` or `"not_triggere
 ## Limitations
 
 - **Linux x86_64 only**: relies on x86_64 `DR0`–`DR3` debug registers via `ptrace`.
+- **Static `musl` solves user-space libc compatibility, not kernel permissions**: target hosts still need kernel `ptrace` support and appropriate `yama.ptrace_scope` permissions for `attach` mode (spawn mode works unprivileged under `ptrace_scope=1`).
 - **Up to 4 hardware breakpoints** simultaneously (`DR0`–`DR3`).
 - **PIE and non-PIE supported** via `/proc/<pid>/maps` load-bias calculation.
 - Designed for **native binaries** (C/C++/Rust/Go); JIT runtimes that relocate code dynamically are out of scope.
@@ -99,7 +100,7 @@ Every command emits a JSON receipt with `verdict: "triggered"` or `"not_triggere
 
 Part of the [RunTwice](https://github.com/RunTwice) verification toolkit:
 
-- [`RunTwice/runtwice`](https://github.com/RunTwice/runtwice) — White-box verification toolkit & 12 playbooks for coding agents.
+- [`RunTwice/runtwice`](https://github.com/RunTwice/runtwice) — White-box verification toolkit & 16-topic verification matrix for coding agents.
 - [`RunTwice/subsim`](https://github.com/RunTwice/subsim) — Clean-room C++17 header-only submodule deterministic simulation testing (DST) kernel.
 
 ## License

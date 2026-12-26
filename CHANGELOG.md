@@ -2,6 +2,17 @@
 
 All notable changes to `racepin` are documented in this file.
 
+## [0.1.2] - 2026-12-26
+### Changed
+- Ship statically linked `x86_64-unknown-linux-musl` release binaries (eliminating host glibc coupling), verify the final release binary against both runnable examples, and publish `SHA256SUMS`.
+- Track `Cargo.lock`, declare verified `rust-version = "1.85"` (MSRV), and derive CLI version dynamically via `env!("CARGO_PKG_VERSION")`.
+- Group Dependabot updates and ignore breaking `0.x` minor bumps for `cpp_demangle`, `gimli`, and `object` to protect MSRV.
+
+### Added
+- Integration tests for `racepin attach --pid` (verifying hit + clean target continuation after detach) and mangled C++ namespace symbol resolution (`demo::inner::compute_step`).
+- CI gates for `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`, runnable examples, MSRV `1.85` check, SHA-pinned Actions v7, and `ci-gate`.
+- `.github/release.yml` for categorized auto-generated release notes.
+
 ## [0.1.1] - 2026-12-25
 ### Added
 - Prebuilt Linux x86_64 release binary GitHub Actions workflow (`.github/workflows/release.yml`) with SHA-256 checksums.
