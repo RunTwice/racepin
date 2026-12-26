@@ -303,8 +303,12 @@ fn write_hold_ready(
     point: &ResolvedPoint,
     hit_count: u64,
 ) -> Result<(), String> {
-    fs::create_dir_all(control_dir)
-        .map_err(|e| format!("failed to create control dir {}: {e}", control_dir.display()))?;
+    fs::create_dir_all(control_dir).map_err(|e| {
+        format!(
+            "failed to create control dir {}: {e}",
+            control_dir.display()
+        )
+    })?;
     let payload = serde_json::json!({
         "pid": pid,
         "tid": tid,
@@ -317,8 +321,7 @@ fn write_hold_ready(
     let final_path = control_dir.join("ready.json");
     fs::write(&tmp_path, serde_json::to_string_pretty(&payload).unwrap())
         .map_err(|e| format!("failed to write {}: {e}", tmp_path.display()))?;
-    fs::rename(&tmp_path, &final_path)
-        .map_err(|e| format!("failed to rename ready.json: {e}"))?;
+    fs::rename(&tmp_path, &final_path).map_err(|e| format!("failed to rename ready.json: {e}"))?;
     Ok(())
 }
 
@@ -371,8 +374,8 @@ pub fn run_trace(target: TargetSpec, mode: TraceMode) -> Result<TraceReceipt, St
                            load_bias: &mut u64|
      -> Result<(), String> {
         let exe_link = format!("/proc/{pid}/exe");
-        let exe_path = fs::read_link(&exe_link)
-            .map_err(|e| format!("failed to read {exe_link}: {e}"))?;
+        let exe_path =
+            fs::read_link(&exe_link).map_err(|e| format!("failed to read {exe_link}: {e}"))?;
         let elf_bytes = fs::read(&exe_path)
             .map_err(|e| format!("failed to read executable {}: {e}", exe_path.display()))?;
         let bias = compute_load_bias(pid, &exe_path, &elf_bytes)?;
@@ -449,12 +452,15 @@ pub fn run_trace(target: TargetSpec, mode: TraceMode) -> Result<TraceReceipt, St
         }
     };
 
-    let check_budget_exhausted = |mode: &TraceMode, total_hits: u64, rendezvous_count: u64| -> bool {
+    let check_budget_exhausted = |mode: &TraceMode,
+                                  total_hits: u64,
+                                  rendezvous_count: u64|
+     -> bool {
         match mode {
             TraceMode::Delay { max_hits, .. } => max_hits.map(|m| total_hits >= m).unwrap_or(false),
-            TraceMode::Barrier { max_rendezvous, .. } => {
-                max_rendezvous.map(|m| rendezvous_count >= m).unwrap_or(false)
-            }
+            TraceMode::Barrier { max_rendezvous, .. } => max_rendezvous
+                .map(|m| rendezvous_count >= m)
+                .unwrap_or(false),
             TraceMode::Hold { max_hits, .. } => max_hits.map(|m| total_hits >= m).unwrap_or(false),
         }
     };
@@ -537,10 +543,11 @@ pub fn run_trace(target: TargetSpec, mode: TraceMode) -> Result<TraceReceipt, St
             }
 
             // Ensure newly stopped threads inherit active hardware breakpoints before running.
-            if armed && !dr_installed.contains(&wpid) {
-                if install_breakpoints(wpid, &bp_addrs, &bp_enabled).is_ok() {
-                    dr_installed.insert(wpid);
-                }
+            if armed
+                && !dr_installed.contains(&wpid)
+                && install_breakpoints(wpid, &bp_addrs, &bp_enabled).is_ok()
+            {
+                dr_installed.insert(wpid);
             }
 
             // PTRACE_EVENT_STOP (initial stop of newly cloned thread, or PTRACE_INTERRUPT).
@@ -563,8 +570,8 @@ pub fn run_trace(target: TargetSpec, mode: TraceMode) -> Result<TraceReceipt, St
                 let dr6 = peek_debugreg(wpid, 6).unwrap_or(0);
                 let rip = get_rip(wpid).unwrap_or(0);
                 let mut hit_slot: Option<usize> = None;
-                for slot in 0..point_specs.len() {
-                    if bp_enabled[slot] && (dr6 & (1u64 << slot)) != 0 {
+                for (slot, &enabled) in bp_enabled.iter().enumerate().take(point_specs.len()) {
+                    if enabled && (dr6 & (1u64 << slot)) != 0 {
                         hit_slot = Some(slot);
                         break;
                     }
@@ -607,7 +614,8 @@ pub fn run_trace(target: TargetSpec, mode: TraceMode) -> Result<TraceReceipt, St
                                     wpid,
                                     HeldThread {
                                         slot,
-                                        release_at: Instant::now() + Duration::from_millis(*delay_ms),
+                                        release_at: Instant::now()
+                                            + Duration::from_millis(*delay_ms),
                                         reason: "delay",
                                         paired: false,
                                     },
@@ -624,7 +632,8 @@ pub fn run_trace(target: TargetSpec, mode: TraceMode) -> Result<TraceReceipt, St
                                     wpid,
                                     HeldThread {
                                         slot,
-                                        release_at: Instant::now() + Duration::from_millis(*hold_ms),
+                                        release_at: Instant::now()
+                                            + Duration::from_millis(*hold_ms),
                                         reason: "timeout",
                                         paired: false,
                                     },
@@ -688,7 +697,10 @@ pub fn run_trace(target: TargetSpec, mode: TraceMode) -> Result<TraceReceipt, St
 
             if let (Some(ta), Some(tb)) = (tid_a, tid_b) {
                 rendezvous_count += 1;
-                if max_rendezvous.map(|m| rendezvous_count >= m).unwrap_or(false) {
+                if max_rendezvous
+                    .map(|m| rendezvous_count >= m)
+                    .unwrap_or(false)
+                {
                     bp_enabled[0] = false;
                     bp_enabled[1] = false;
                 }

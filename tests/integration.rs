@@ -142,7 +142,13 @@ int main() {
 
     // 2. Verify `racepin symbols` discovers both functions.
     let sym_out = Command::new(racepin_bin())
-        .args(["symbols", bin.to_str().unwrap(), "--filter", "deduct", "--json"])
+        .args([
+            "symbols",
+            bin.to_str().unwrap(),
+            "--filter",
+            "deduct",
+            "--json",
+        ])
         .output()
         .expect("run racepin symbols");
     assert!(sym_out.status.success());
@@ -237,7 +243,11 @@ int main() {
     );
     let receipt: Value = serde_json::from_slice(&out.stdout).expect("parse receipt json");
     assert_eq!(receipt["verdict"], "triggered");
-    assert_eq!(receipt["total_hits"].as_u64(), Some(50), "receipt: {receipt}");
+    assert_eq!(
+        receipt["total_hits"].as_u64(),
+        Some(50),
+        "receipt: {receipt}"
+    );
     assert_eq!(receipt["exit_code"].as_i64(), Some(0));
     let _ = fs::remove_dir_all(&dir);
 }
@@ -330,7 +340,10 @@ int main() {
     let ready_path = ctrl_dir.join("ready.json");
     let deadline = Instant::now() + Duration::from_secs(3);
     while !ready_path.exists() {
-        assert!(Instant::now() < deadline, "timed out waiting for ready.json");
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for ready.json"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     let ready_json: Value =
@@ -394,7 +407,11 @@ int main() {
         );
         let receipt: Value = serde_json::from_slice(&out.stdout).expect("parse receipt json");
         assert_eq!(receipt["verdict"], "triggered", "{name} receipt: {receipt}");
-        assert_eq!(receipt["total_hits"].as_u64(), Some(1), "{name} receipt: {receipt}");
+        assert_eq!(
+            receipt["total_hits"].as_u64(),
+            Some(1),
+            "{name} receipt: {receipt}"
+        );
         assert_eq!(receipt["points"][0]["kind"], "dwarf_line");
         assert_eq!(receipt["exit_code"].as_i64(), Some(0));
     }
@@ -450,7 +467,10 @@ int main(int argc, char** argv) {
 
     let deadline = Instant::now() + Duration::from_secs(3);
     while !ready_file.exists() {
-        assert!(Instant::now() < deadline, "timed out waiting for target ready file");
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for target ready file"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 
@@ -491,7 +511,11 @@ int main(int argc, char** argv) {
 
     fs::write(&stop_file, "stop\n").expect("write stop marker");
     let finished = child.wait_with_output().expect("wait target");
-    assert!(finished.status.success(), "target failed: {:?}", finished.status);
+    assert!(
+        finished.status.success(),
+        "target failed: {:?}",
+        finished.status
+    );
     assert!(
         String::from_utf8_lossy(&finished.stdout).contains("CLEAN_EXIT"),
         "missing CLEAN_EXIT marker: {}",
@@ -524,10 +548,20 @@ int main() {
     let bin = compile_cpp(&dir, "mangled_bin", src, &[]);
 
     let sym_out = Command::new(racepin_bin())
-        .args(["symbols", bin.to_str().unwrap(), "--filter", "compute_step", "--json"])
+        .args([
+            "symbols",
+            bin.to_str().unwrap(),
+            "--filter",
+            "compute_step",
+            "--json",
+        ])
         .output()
         .expect("run racepin symbols");
-    assert!(sym_out.status.success(), "stderr: {}", String::from_utf8_lossy(&sym_out.stderr));
+    assert!(
+        sym_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&sym_out.stderr)
+    );
     let syms: Value = serde_json::from_slice(&sym_out.stdout).expect("parse symbols json");
     let matched = syms
         .as_array()
@@ -565,7 +599,11 @@ int main() {
     );
     let receipt: Value = serde_json::from_slice(&out.stdout).expect("parse receipt json");
     assert_eq!(receipt["verdict"], "triggered", "receipt: {receipt}");
-    assert_eq!(receipt["total_hits"].as_u64(), Some(2), "receipt: {receipt}");
+    assert_eq!(
+        receipt["total_hits"].as_u64(),
+        Some(2),
+        "receipt: {receipt}"
+    );
     assert_eq!(receipt["exit_code"].as_i64(), Some(0));
     let _ = fs::remove_dir_all(&dir);
 }

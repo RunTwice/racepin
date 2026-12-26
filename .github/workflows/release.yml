@@ -30,7 +30,12 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           BIN="$PWD/target/x86_64-unknown-linux-musl/release/racepin"
           file "$BIN"
-          file "$BIN" | grep -q "statically linked"
+          file "$BIN" | grep -qE "static(-pie)? linked"
+          if readelf -d "$BIN" | grep -q "(NEEDED)"; then
+            echo "Unexpected dynamic NEEDED library in musl binary!" >&2
+            readelf -d "$BIN" >&2
+            exit 1
+          fi
           VER="$("$BIN" --version)"
           echo "Release binary version: $VER"
           test "$VER" = "racepin ${TAG#v}"

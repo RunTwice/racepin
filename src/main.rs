@@ -113,11 +113,7 @@ fn run_cli() -> Result<i32, String> {
                 match rest[i].as_str() {
                     "--filter" => {
                         i += 1;
-                        filter = Some(
-                            rest.get(i)
-                                .ok_or("missing value for --filter")?
-                                .clone(),
-                        );
+                        filter = Some(rest.get(i).ok_or("missing value for --filter")?.clone());
                     }
                     "--json" => as_json = true,
                     other => return Err(format!("unknown flag for symbols: {other}")),
@@ -129,7 +125,10 @@ fn run_cli() -> Result<i32, String> {
                 println!("{}", serde_json::to_string_pretty(&syms).unwrap());
             } else {
                 for s in &syms {
-                    println!("0x{:016x}  {:>6}  {}  [{}]", s.elf_addr, s.size, s.demangled, s.raw_name);
+                    println!(
+                        "0x{:016x}  {:>6}  {}  [{}]",
+                        s.elf_addr, s.size, s.demangled, s.raw_name
+                    );
                 }
             }
             Ok(0)
@@ -249,9 +248,8 @@ fn run_cli() -> Result<i32, String> {
                     }
                     "--control-dir" => {
                         i += 1;
-                        control_dir = Some(PathBuf::from(
-                            flags.get(i).ok_or("missing --control-dir")?,
-                        ));
+                        control_dir =
+                            Some(PathBuf::from(flags.get(i).ok_or("missing --control-dir")?));
                     }
                     "--hold-ms" => {
                         i += 1;
@@ -353,13 +351,18 @@ fn run_cli() -> Result<i32, String> {
                     max_hits: None,
                 }
             } else {
-                return Err("attach requires either --point <LOC> or --point-a <LOC> --point-b <LOC>".to_string());
+                return Err(
+                    "attach requires either --point <LOC> or --point-a <LOC> --point-b <LOC>"
+                        .to_string(),
+                );
             };
             let receipt = run_trace(TargetSpec::Attach { pid, duration_ms }, mode)?;
             emit_receipt(&receipt, as_json);
             Ok(0)
         }
-        other => Err(format!("unknown subcommand '{other}' (run `racepin --help`)")),
+        other => Err(format!(
+            "unknown subcommand '{other}' (run `racepin --help`)"
+        )),
     }
 }
 

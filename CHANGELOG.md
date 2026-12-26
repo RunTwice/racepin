@@ -2,6 +2,11 @@
 
 All notable changes to `racepin` are documented in this file.
 
+## [0.1.3] - 2026-12-26
+### Fixed
+- Accept `static-pie linked` `musl` ELF binaries in `release.yml` and explicitly verify zero `NEEDED` dynamic libraries via `readelf -d`.
+- Fix `clippy::collapsible_if` and `clippy::needless_range_loop` in `src/tracer.rs`, apply `cargo fmt --all`, and ignore `dtolnay/rust-toolchain` in Dependabot to preserve the pinned MSRV `1.85` CI check.
+
 ## [0.1.2] - 2026-12-26
 ### Changed
 - Ship statically linked `x86_64-unknown-linux-musl` release binaries (eliminating host glibc coupling), verify the final release binary against both runnable examples, and publish `SHA256SUMS`.

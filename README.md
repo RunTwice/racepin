@@ -39,7 +39,7 @@
 **Prebuilt static Linux x86_64 binary (`musl`, zero glibc dependency)** (from [Releases](https://github.com/RunTwice/racepin/releases)):
 
 ```bash
-TAG=v0.1.2
+TAG=v0.1.3
 curl -sSL "https://github.com/RunTwice/racepin/releases/download/${TAG}/racepin-${TAG}-x86_64-unknown-linux-musl.tar.gz" | tar -xz
 install -m 755 "racepin-${TAG}-x86_64-unknown-linux-musl/racepin" ~/.local/bin/racepin
 ```

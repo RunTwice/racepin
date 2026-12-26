@@ -86,9 +86,18 @@ pub fn list_symbols(bin_path: &Path, filter: Option<&str>) -> Result<Vec<SymbolE
 
 /// Compute the runtime load bias for `bin_path` mapped inside `pid` via `/proc/<pid>/maps`.
 /// For any ELF virtual address `vaddr`, `runtime_addr = vaddr.wrapping_add(load_bias)`.
-pub fn compute_load_bias(pid: libc::pid_t, bin_path: &Path, elf_bytes: &[u8]) -> Result<u64, String> {
-    let elf = ElfFile64::<Endianness>::parse(elf_bytes)
-        .map_err(|e| format!("not a valid 64-bit ELF binary {}: {}", bin_path.display(), e))?;
+pub fn compute_load_bias(
+    pid: libc::pid_t,
+    bin_path: &Path,
+    elf_bytes: &[u8],
+) -> Result<u64, String> {
+    let elf = ElfFile64::<Endianness>::parse(elf_bytes).map_err(|e| {
+        format!(
+            "not a valid 64-bit ELF binary {}: {}",
+            bin_path.display(),
+            e
+        )
+    })?;
     let endian = elf.endian();
 
     // Find executable PT_LOAD segment in ELF (fallback to first PT_LOAD).
@@ -115,8 +124,8 @@ pub fn compute_load_bias(pid: libc::pid_t, bin_path: &Path, elf_bytes: &[u8]) ->
     let target_str = target_canon.to_string_lossy();
 
     let maps_path = format!("/proc/{pid}/maps");
-    let maps = fs::read_to_string(&maps_path)
-        .map_err(|e| format!("failed to read {maps_path}: {e}"))?;
+    let maps =
+        fs::read_to_string(&maps_path).map_err(|e| format!("failed to read {maps_path}: {e}"))?;
 
     let mut fallback_bias: Option<u64> = None;
     for line in maps.lines() {
@@ -124,9 +133,13 @@ pub fn compute_load_bias(pid: libc::pid_t, bin_path: &Path, elf_bytes: &[u8]) ->
         let mut parts = line.split_whitespace();
         let Some(range) = parts.next() else { continue };
         let Some(perms) = parts.next() else { continue };
-        let Some(off_hex) = parts.next() else { continue };
+        let Some(off_hex) = parts.next() else {
+            continue;
+        };
         let _dev = parts.next();
-        let Some(inode_str) = parts.next() else { continue };
+        let Some(inode_str) = parts.next() else {
+            continue;
+        };
         let pathname = parts.collect::<Vec<_>>().join(" ");
         if pathname.is_empty() {
             continue;
@@ -207,7 +220,11 @@ fn parse_offset(s: &str) -> Result<u64, String> {
     }
 }
 
-fn resolve_dwarf_line(elf_bytes: &[u8], file_query: &str, target_line: u64) -> Result<(u64, String), String> {
+fn resolve_dwarf_line(
+    elf_bytes: &[u8],
+    file_query: &str,
+    target_line: u64,
+) -> Result<(u64, String), String> {
     let obj = object::File::parse(elf_bytes)
         .map_err(|e| format!("failed to parse ELF for DWARF: {e}"))?;
     let endian = if obj.is_little_endian() {

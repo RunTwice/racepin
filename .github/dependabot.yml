@@ -9,6 +9,8 @@ updates:
       github-actions:
         patterns:
           - "*"
+    ignore:
+      - dependency-name: "dtolnay/rust-toolchain"
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
