@@ -1,114 +1,118 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img alt="racepin" src="assets/logo-light.svg" width="240">
+    <img alt="racepin" src="assets/logo-light.svg" width="184">
   </picture>
 </p>
 
-<p align="center">
-  <strong>Unprivileged, zero-recompile Linux x86_64 thread race window amplifier and rendezvous barrier.</strong><br>
-  Built on <code>ptrace (PTRACE_SEIZE)</code> and per-thread hardware debug registers (<code>DR0–DR3</code>).
-</p>
+# racepin — Reproduce a Linux race condition without recompiling
 
-<p align="center">
-  <a href="https://github.com/RunTwice/racepin/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/RunTwice/racepin/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/RunTwice/racepin/releases"><img alt="Release" src="https://img.shields.io/github/v/release/RunTwice/racepin"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue.svg"></a>
-  <img alt="Linux x86_64" src="https://img.shields.io/badge/platform-Linux%20x86__64-0f172a">
-</p>
+`racepin` helps you test a suspected thread interleaving in an existing Linux x86_64 binary. Choose where two threads should meet, set which one resumes first, then check the program's result. You need a hypothesis about where the race happens.
 
-<p align="center">
-  <img src="assets/demo.svg" alt="racepin demo: turning a 0/5 hidden check-then-act race into a 100% deterministic failure" width="800">
-</p>
+[Release v0.1.3](https://github.com/RunTwice/racepin/releases/tag/v0.1.3) · [CI](https://github.com/RunTwice/racepin/actions/workflows/ci.yml) · [MIT](LICENSE) · [Agent guide](llms.txt) · [Run the example](#quick-start--runnable-examples)
 
-> Using an AI coding agent? Point it at [`llms.txt`](llms.txt) or [`skills/racepin/SKILL.md`](skills/racepin/SKILL.md) for the exact CLI and anti-false-green receipt contract.
+## Why did two withdrawals of 80 leave a balance of −60?
 
-## Why `racepin` instead of ...?
+An account starts at 100. One thread checks the balance, releases the lock and waits. A second thread withdraws 80. The first then deducts another 80 using its stale decision. Each balance access holds a lock, yet the combined operation can overdraw the account.
 
-| Approach | Needs recompile? | Needs root? | Deterministic thread order? | Trade-off |
-| --- | --- | --- | --- | --- |
-| **`racepin`** | **No** | **No** (spawn mode) | **Yes** (`barrier` + `--release-order`) | Linux x86_64 only; up to 4 hardware slots (`DR0–DR3`) |
-| `sleep()` / stress loops | Yes | No | No (flaky) | Slow, pollutes prod code, rarely reproduces tight windows |
-| ThreadSanitizer / `-race` | Yes | No | No (observes what happens) | Finds *unprotected* accesses, cannot force rare interleavings |
-| `rr` (record/replay) | No | Usually no | Replay only (chaos mode helps) | High overhead; hard to force one specific A→B ordering |
-| `bpftrace` `uprobe` | No | **Yes** (root/CAP_BPF) | Delay only | Cannot pair two threads at a rendezvous barrier |
-| `gdb` breakpoint scripts | No | No (spawn mode) | Fragile | `INT3` patches shared text memory and slows all threads |
+In the [C++ check-then-act example](examples/01-cpp-check-then-act/README.md), the script expects five ordinary runs to pass. The controlled run checks two separate facts. When a coding agent proposes a fix, ask it to report both for the regression test.
+
+| Question | Evidence in the example |
+| --- | --- |
+| Did both threads reach the selected points? | `verdict` is `triggered` and `rendezvous_count` is at least 1. |
+| Did the program violate the balance rule? | The example prints `OVERDRAFT_BUG` and exits with code 42. |
 
 ## Install
 
-**Prebuilt static Linux x86_64 binary (`musl`, zero glibc dependency)** (from [Releases](https://github.com/RunTwice/racepin/releases)):
+Use Linux x86_64 with permission to trace your own child processes. The [v0.1.3 release](https://github.com/RunTwice/racepin/releases/tag/v0.1.3) includes a static musl binary. To download and check it in a fresh directory, use the following commands.
 
-```bash
-TAG=v0.1.3
-curl -sSL "https://github.com/RunTwice/racepin/releases/download/${TAG}/racepin-${TAG}-x86_64-unknown-linux-musl.tar.gz" | tar -xz
-install -m 755 "racepin-${TAG}-x86_64-unknown-linux-musl/racepin" ~/.local/bin/racepin
+```sh
+(
+  set -e
+  pkg=racepin-v0.1.3-x86_64-unknown-linux-musl
+  url=https://github.com/RunTwice/racepin/releases/download/v0.1.3
+  curl -fLO "$url/$pkg.tar.gz"
+  curl -fLO "$url/$pkg.tar.gz.sha256"
+  sha256sum -c "$pkg.tar.gz.sha256"
+  tar -xzf "$pkg.tar.gz"
+  install -Dm755 "$pkg/racepin" "$HOME/.local/bin/racepin"
+)
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-**Or build from source with Cargo:**
+Or build the tagged release with Rust 1.85+ and Cargo.
 
-```bash
-cargo install --git https://github.com/RunTwice/racepin
+```sh
+cargo install --locked --git https://github.com/RunTwice/racepin --tag v0.1.3
 ```
+
+**Version check.** The examples use [v0.1.3](https://github.com/RunTwice/racepin/blob/v0.1.3/skills/racepin/SKILL.md). The [development branch](skills/racepin/SKILL.md) adds `--receipt`, `--exit-policy` and `child_outcome`. Check `racepin --help` to see which options your build supports. [Compare versions](https://github.com/RunTwice/racepin/compare/v0.1.3...main).
 
 ## Quick Start & Runnable Examples
 
-- **[`examples/01-cpp-check-then-act/`](examples/01-cpp-check-then-act/)** — Natively passes 5/5 runs; `racepin barrier --release-order b-first --gap-ms 25` triggers `OVERDRAFT_BUG` (exit `42`) deterministically.
-- **[`examples/02-cross-process-hold/`](examples/02-cross-process-hold/)** — Pauses a worker via `hold`, waits for `ready.json`, performs an external action, and releases via a control file.
+With `racepin` on your `PATH`, use Git, Bash, Python 3 and g++ with C++17 support to run the bank example.
 
-```bash
-# Discover breakpoint locations (mangled or demangled C++/Rust symbols)
-racepin symbols ./my_server --filter withdraw --json
-
-# Force a two-thread rendezvous and deterministic release order
-racepin barrier \
-  --point-a before_deduct \
-  --point-b concurrent_withdraw \
-  --hold-ms 2000 \
-  --release-order b-first \
-  --gap-ms 25 \
-  --json -- ./bank_race
-
-# Widen a single DWARF file:line window (PIE and non-PIE supported)
-racepin delay --point src/cache.cpp:142 --delay-ms 30 --json -- ./cache_test
-
-# Coordinate externally across separate processes
-racepin hold --point commit_prepare --control-dir /tmp/rp --hold-ms 5000 --json -- ./worker
-# Wait for /tmp/rp/ready.json, trigger colliding request, then:
-touch /tmp/rp/release
+```sh
+git clone --depth 1 --branch v0.1.3 https://github.com/RunTwice/racepin.git
+cd racepin
+bash examples/01-cpp-check-then-act/run.sh
 ```
+
+The [script](examples/01-cpp-check-then-act/run.sh) compiles the sample once, then uses the same binary for the ordinary and controlled runs. Look for `OVERDRAFT_BUG balance=-60` and `EXAMPLE_01_OK`. The script succeeds when it reproduces the bug. The [walkthrough](examples/01-cpp-check-then-act/README.md) explains how the assertions would change for a fix.
+
+| Task | Command |
+| --- | --- |
+| Find a symbol in an existing program | `racepin symbols` |
+| Widen a timing window at one location | `racepin delay` |
+| Coordinate two threads and choose which resumes first | `racepin barrier` · [C++ withdrawal example](examples/01-cpp-check-then-act/README.md) |
+| Coordinate with a separate process | `racepin hold` · [worker example](examples/02-cross-process-hold/run.sh) |
+| Observe a running process where permission allows | `racepin attach` |
+
+See `racepin --help` for arguments and [the CLI reference](llms.txt) for location formats and JSON fields.
+
+## Why `racepin` instead of ...?
+
+- **Stress loops** repeatedly sample schedules. Use `racepin` when you can name the two events you want to coordinate.
+- **[ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html)** helps discover unsynchronized memory accesses. In the bank example, each balance access holds a lock, yet another thread can spend the money between the check and the deduction.
+- **[rr](https://rr-project.org/)** replays a recorded execution. Use `racepin` to try a suspected ordering before you have a failing recording.
 
 ## FAQ
 
 ### How do I reproduce a Linux C++ or Rust race condition without recompiling or root?
-Spawn the binary under `racepin barrier` or `racepin delay`. Because `racepin` uses `PTRACE_SEIZE` on a child process it spawns, it works unprivileged under standard `yama.ptrace_scope=1` hosts and places per-thread `DR0–DR3` execution breakpoints without modifying source code or binary instructions.
+
+Use an existing binary with identifiable locations on a host that allows tracing your own child process. Pick the two events you suspect, use the [barrier example](examples/01-cpp-check-then-act/README.md) as a reference and check the program's result independently.
 
 ### Why didn't `racepin attach --pid <PID>` work without root?
-Under Linux `yama.ptrace_scope=1`, non-root tracers cannot attach to unrelated running processes unless the target calls `prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY)`, `ptrace_scope` is `0`, or the tracer has `CAP_SYS_PTRACE`. Use spawn mode (`racepin delay/barrier/hold ... -- <cmd>`) when unprivileged.
+
+Linux policy can allow tracing a program you launch and restrict attaching to an unrelated running process. Check your host and container policies before choosing the mode.
 
 ### How should CI or regression scripts handle exit codes?
-Spawn commands (`delay`, `barrier`, `hold`) accept `--exit-policy tool|child|strict` (default `tool`, exiting `0` for backward compatibility). `child` propagates the target exit code (`128 + sig` for signals). `strict` exits `3` if the breakpoint/barrier was `not_triggered`, and otherwise propagates the target exit code—preventing CI from silently passing when a test fails or misses its breakpoint. Every JSON receipt also reports `child_outcome` (`exited_zero`, `exited_nonzero`, `signaled`, or `still_running`) separately from scheduling `verdict` (`triggered` / `not_triggered`).
+
+In v0.1.3, inspect the JSON scheduling `verdict` and the child's `exit_code` or `exit_signal` separately. For a regression test, check that the intended event occurred and the program preserved your invariant.
+
+On **main**, `delay`, `barrier` and `hold` support `--exit-policy tool|child|strict`. The default `tool` reports tool success. `child` propagates the child outcome. `strict` exits 3 if the requested event was missed and otherwise propagates the child outcome. The JSON field `child_outcome` distinguishes a zero exit, a nonzero exit, a signal and a still-running process.
 
 ### How do I keep JSON receipts separate from the child process's stdout?
-Pass `--receipt <FILE>` (on `delay`, `barrier`, `hold`, or `attach`) to write the pretty JSON receipt to `<FILE>` while leaving `stdout` exclusively for the target process. Adding `--json` as well emits the receipt to both `<FILE>` and `stdout`.
+
+On **main**, use `--receipt <FILE>` with `delay`, `barrier`, `hold` or `attach`. Adding `--json` also emits the receipt to stdout. With **v0.1.3**, the bank example keeps stdout available for JSON by sending the sample program's diagnostic to stderr.
 
 ### How does `racepin` prevent false-green test results?
-Every command emits a JSON receipt with `verdict: "triggered"` or `"not_triggered"` alongside `hits_by_slot` and `rendezvous_count`. An exit code of `0` with `verdict: "not_triggered"` means the breakpoint was never reached—fix the target `<LOC>` rather than assuming the code is race-free.
+
+A `not_triggered` verdict leaves the requested schedule untested. For a barrier, `triggered` means the threads met. Whether that led to an overdraft is a separate assertion. See the [example checks](examples/01-cpp-check-then-act/run.sh).
 
 ## Limitations
 
-- **Linux x86_64 only**: relies on x86_64 `DR0`–`DR3` debug registers via `ptrace`.
-- **Static `musl` solves user-space libc compatibility, not kernel permissions**: target hosts still need kernel `ptrace` support and appropriate `yama.ptrace_scope` permissions for `attach` mode (spawn mode works unprivileged under `ptrace_scope=1`).
-- **Up to 4 hardware breakpoints** simultaneously (`DR0`–`DR3`).
-- **PIE and non-PIE supported** via `/proc/<pid>/maps` load-bias calculation.
-- Designed for **native binaries** (C/C++/Rust/Go); JIT runtimes that relocate code dynamically are out of scope.
+- **Linux x86_64 only.** `racepin` uses `ptrace` and up to four hardware breakpoint slots (`DR0–DR3`). The static binary still needs kernel support and tracing permissions.
+- **Native binaries.** C, C++, Rust and Go programs need identifiable code locations. Both PIE and non-PIE binaries are supported. File and line locations require DWARF debug information. JIT code that moves at runtime is outside scope.
+- **Selected scheduling points.** Other work still depends on the host scheduler. A successful test covers the order you exercised.
 
 ## Related Projects
 
-Part of the [RunTwice](https://github.com/RunTwice) verification toolkit:
+[RunTwice](https://github.com/RunTwice) helps developers and coding agents verify code changes with tests that exercise the behavior at risk.
 
-- [`RunTwice/runtwice`](https://github.com/RunTwice/runtwice) — White-box verification toolkit & 16-topic verification matrix for coding agents.
-- [`RunTwice/subsim`](https://github.com/RunTwice/subsim) — Clean-room C++17 header-only submodule deterministic simulation testing (DST) kernel.
+- [runtwice](https://github.com/RunTwice/runtwice) checks whether a test suite catches a regression you specify.
+- [subsim](https://github.com/RunTwice/subsim) simulates crashes and network partitions in C++17 modules.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT · [License text](LICENSE).
