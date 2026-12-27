@@ -1,14 +1,21 @@
 # racepin
 
-> Unprivileged, zero-recompile Linux x86_64 thread race window amplifier and two-point rendezvous barrier built on ptrace (PTRACE_SEIZE) and per-thread hardware debug registers (DR0-DR3).
+> Reproduce a suspected race condition in a Linux x86_64 binary without recompiling. Control thread order to test a check-then-act scenario.
 
 Repository: https://github.com/RunTwice/racepin
 License: MIT
-Platform: Linux x86_64 only (no root required when spawning the target command under yama.ptrace_scope=1)
+
+## Choose the matching documentation
+On v0.1.3 inspect the JSON `verdict` and the child `exit_code` or `exit_signal` separately. The development branch adds `--receipt`, `--exit-policy` and `child_outcome`. Check `racepin --help` before using them. A `triggered` verdict records a scheduling event. Test the program’s expected behavior independently.
+- v0.1.3: https://github.com/RunTwice/racepin/blob/v0.1.3/skills/racepin/SKILL.md
+- Development branch: https://github.com/RunTwice/racepin/blob/main/skills/racepin/SKILL.md
+- Worked example: https://github.com/RunTwice/racepin/blob/main/examples/01-cpp-check-then-act/README.md
+
+Platform: Linux x86_64 only. Spawning your own process can work without root if the host permits tracing.
 
 ## When to use racepin
 - Reproducing flaky check-then-act, TOCTOU, lock-free interleaving, ABA, or teardown/use-after-free races in compiled C, C++, Rust, or Go binaries on Linux x86_64 without editing or recompiling source code.
-- Forcing two threads to meet at Point A and Point B and releasing them in a deterministic order (`b-first`, `a-first`, `together`) with `--gap-ms`.
+- Coordinating two threads at Point A and Point B and choosing their release order (`b-first`, `a-first`, `together`) with `--gap-ms`.
 - Pausing a thread inside one process (`hold`) while an external test script performs a colliding action, then releasing it via a control file.
 
 ## When NOT to use racepin
@@ -18,7 +25,7 @@ Platform: Linux x86_64 only (no root required when spawning the target command u
 - JIT runtimes whose code addresses move dynamically.
 - Unprivileged `attach --pid <PID>` against an unrelated process when `/proc/sys/kernel/yama/ptrace_scope` is `1` (spawn the target via `-- <CMD>` instead).
 
-## CLI Reference
+## Selected CLI forms
 - `racepin symbols <BIN> [--filter <SUBSTR>] [--json]`
 - `racepin delay --point <LOC> --delay-ms <MS> [--max-hits <N>] [--json] -- <CMD> [ARGS...]`
 - `racepin barrier --point-a <LOC> --point-b <LOC> --hold-ms <MS> [--release-order b-first|a-first|together] [--gap-ms <MS>] [--max-rendezvous <N>] [--json] -- <CMD> [ARGS...]`
@@ -39,4 +46,4 @@ Platform: Linux x86_64 only (no root required when spawning the target command u
 ## JSON Receipt Contract (Anti-False-Green)
 - `verdict`: `"triggered"` (delay/hold: `total_hits > 0`; barrier: `rendezvous_count > 0`) or `"not_triggered"`.
 - Key fields: `mode`, `target_pid`, `binary`, `load_bias`, `points[]`, `threads_seen`, `hits_by_slot[]`, `total_hits`, `rendezvous_count`, `external_releases`, `timeout_releases`, `exit_code`, `exit_signal`, `elapsed_ms`, `hits[]`, `rendezvous[]`.
-- Never treat exit code `0` with `verdict: "not_triggered"` as proof that code is race-free; fix `<LOC>` so the breakpoint actually hits.
+- A `not_triggered` verdict leaves the intended schedule untested, even when the exit code is `0`. In the bank example, the script checks both `rendezvous_count >= 1` and `exit_code == 42` to confirm the overdraft.

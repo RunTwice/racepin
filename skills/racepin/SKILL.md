@@ -1,9 +1,11 @@
 ---
 name: racepin
-description: Deterministically widen and reproduce thread-level race conditions on Linux x86_64 binaries without recompiling or root, using ptrace and DR0-DR3 hardware breakpoints.
+description: Reproduce suspected thread races in native Linux x86_64 binaries without recompiling when host tracing permissions allow it.
 ---
 
 # racepin
+
+**Version check.** On v0.1.3 inspect the JSON `verdict` and the child `exit_code` or `exit_signal` separately. The development branch adds `--receipt`, `--exit-policy` and `child_outcome`. Check `racepin --help` before using them. The verdict instructions below describe the development branch. [Instructions for v0.1.3](https://github.com/RunTwice/racepin/blob/v0.1.3/skills/racepin/SKILL.md).
 
 Use `racepin` when a suspected concurrency bug (check-then-act, TOCTOU, lock-free interleaving, ABA, or lifecycle race) rarely triggers under normal scheduling.
 
