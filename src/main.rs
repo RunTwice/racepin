@@ -3,7 +3,8 @@ mod symbols;
 mod tracer;
 
 use std::env;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use tracer::{run_trace, ReleaseOrder, TargetSpec, TraceMode, TraceReceipt};
 
@@ -14,15 +15,15 @@ fn print_usage() {
 USAGE:
   racepin symbols <BIN> [--filter <SUBSTR>] [--json]
   racepin delay   --point <LOC> --delay-ms <MS> [--max-hits <N>]
-                  [--exit-policy tool|child|strict] [--json] -- <CMD> [ARGS...]
+                  [--exit-policy tool|child|strict] [--receipt <FILE>] [--json] -- <CMD> [ARGS...]
   racepin barrier --point-a <LOC> --point-b <LOC> --hold-ms <MS>
                   [--release-order b-first|a-first|together] [--gap-ms <MS>]
-                  [--max-rendezvous <N>] [--exit-policy tool|child|strict] [--json] -- <CMD> [ARGS...]
+                  [--max-rendezvous <N>] [--exit-policy tool|child|strict] [--receipt <FILE>] [--json] -- <CMD> [ARGS...]
   racepin hold    --point <LOC> --control-dir <DIR> --hold-ms <MS>
-                  [--max-hits <N>] [--exit-policy tool|child|strict] [--json] -- <CMD> [ARGS...]
+                  [--max-hits <N>] [--exit-policy tool|child|strict] [--receipt <FILE>] [--json] -- <CMD> [ARGS...]
   racepin attach  --pid <PID> --duration-ms <MS> (--point <LOC> --delay-ms <MS> |
                   --point-a <LOC> --point-b <LOC> --hold-ms <MS> [--release-order ...] [--gap-ms <MS>])
-                  [--json]
+                  [--receipt <FILE>] [--json]
 
 LOC FORMATS:
   <symbol>           ELF function symbol (raw or demangled C++/Rust)
@@ -73,7 +74,11 @@ fn child_exit_status(receipt: &TraceReceipt) -> i32 {
             0
         } else {
             let masked = c & 0xff;
-            if masked == 0 { 1 } else { masked }
+            if masked == 0 {
+                1
+            } else {
+                masked
+            }
         }
     } else {
         0
@@ -91,7 +96,11 @@ fn exit_code_for_policy(receipt: &TraceReceipt, policy: ExitPolicy) -> i32 {
                 0
             } else {
                 let code = child_exit_status(receipt);
-                if code == 0 { 1 } else { code }
+                if code == 0 {
+                    1
+                } else {
+                    code
+                }
             }
         }
     }
@@ -108,9 +117,36 @@ fn parse_release_order(s: &str) -> Result<ReleaseOrder, String> {
     }
 }
 
-fn emit_receipt(receipt: &TraceReceipt, as_json: bool) {
+fn emit_receipt(
+    receipt: &TraceReceipt,
+    as_json: bool,
+    receipt_path: Option<&Path>,
+) -> Result<(), String> {
+    let json_text = if as_json || receipt_path.is_some() {
+        Some(serde_json::to_string_pretty(receipt).unwrap())
+    } else {
+        None
+    };
+    if let Some(path) = receipt_path {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    format!(
+                        "failed to create receipt parent dir '{}': {e}",
+                        parent.display()
+                    )
+                })?;
+            }
+        }
+        let body = format!("{}\n", json_text.as_deref().unwrap());
+        fs::write(path, body)
+            .map_err(|e| format!("failed to write receipt file '{}': {e}", path.display()))?;
+    }
+    if receipt_path.is_some() && !as_json {
+        return Ok(());
+    }
     if as_json {
-        println!("{}", serde_json::to_string_pretty(receipt).unwrap());
+        println!("{}", json_text.unwrap());
     } else {
         println!(
             "racepin [{}] verdict={} child_outcome={} pid={} threads={} hits={} rendezvous={} exit={:?} sig={:?} ({} ms)",
@@ -136,6 +172,7 @@ fn emit_receipt(receipt: &TraceReceipt, as_json: bool) {
             );
         }
     }
+    Ok(())
 }
 
 fn run_cli() -> Result<i32, String> {
@@ -192,6 +229,7 @@ fn run_cli() -> Result<i32, String> {
             let mut delay_ms: u64 = 20;
             let mut max_hits: Option<u64> = None;
             let mut exit_policy = ExitPolicy::Tool;
+            let mut receipt_path: Option<PathBuf> = None;
             let mut as_json = false;
             let mut i = 0;
             while i < flags.len() {
@@ -213,6 +251,11 @@ fn run_cli() -> Result<i32, String> {
                         let s = flags.get(i).ok_or("missing --exit-policy")?;
                         exit_policy = parse_exit_policy(s)?;
                     }
+                    "--receipt" => {
+                        i += 1;
+                        receipt_path =
+                            Some(PathBuf::from(flags.get(i).ok_or("missing --receipt")?));
+                    }
                     "--json" => as_json = true,
                     other => return Err(format!("unknown flag for delay: {other}")),
                 }
@@ -227,7 +270,7 @@ fn run_cli() -> Result<i32, String> {
                     max_hits,
                 },
             )?;
-            emit_receipt(&receipt, as_json);
+            emit_receipt(&receipt, as_json, receipt_path.as_deref())?;
             Ok(exit_code_for_policy(&receipt, exit_policy))
         }
         "barrier" => {
@@ -240,6 +283,7 @@ fn run_cli() -> Result<i32, String> {
             let mut gap_ms: u64 = 10;
             let mut max_rendezvous: Option<u64> = None;
             let mut exit_policy = ExitPolicy::Tool;
+            let mut receipt_path: Option<PathBuf> = None;
             let mut as_json = false;
             let mut i = 0;
             while i < flags.len() {
@@ -274,6 +318,11 @@ fn run_cli() -> Result<i32, String> {
                         let s = flags.get(i).ok_or("missing --exit-policy")?;
                         exit_policy = parse_exit_policy(s)?;
                     }
+                    "--receipt" => {
+                        i += 1;
+                        receipt_path =
+                            Some(PathBuf::from(flags.get(i).ok_or("missing --receipt")?));
+                    }
                     "--json" => as_json = true,
                     other => return Err(format!("unknown flag for barrier: {other}")),
                 }
@@ -292,7 +341,7 @@ fn run_cli() -> Result<i32, String> {
                     max_rendezvous,
                 },
             )?;
-            emit_receipt(&receipt, as_json);
+            emit_receipt(&receipt, as_json, receipt_path.as_deref())?;
             Ok(exit_code_for_policy(&receipt, exit_policy))
         }
         "hold" => {
@@ -303,6 +352,7 @@ fn run_cli() -> Result<i32, String> {
             let mut hold_ms: u64 = 5000;
             let mut max_hits: Option<u64> = None;
             let mut exit_policy = ExitPolicy::Tool;
+            let mut receipt_path: Option<PathBuf> = None;
             let mut as_json = false;
             let mut i = 0;
             while i < flags.len() {
@@ -329,6 +379,11 @@ fn run_cli() -> Result<i32, String> {
                         let s = flags.get(i).ok_or("missing --exit-policy")?;
                         exit_policy = parse_exit_policy(s)?;
                     }
+                    "--receipt" => {
+                        i += 1;
+                        receipt_path =
+                            Some(PathBuf::from(flags.get(i).ok_or("missing --receipt")?));
+                    }
                     "--json" => as_json = true,
                     other => return Err(format!("unknown flag for hold: {other}")),
                 }
@@ -345,7 +400,7 @@ fn run_cli() -> Result<i32, String> {
                     max_hits,
                 },
             )?;
-            emit_receipt(&receipt, as_json);
+            emit_receipt(&receipt, as_json, receipt_path.as_deref())?;
             Ok(exit_code_for_policy(&receipt, exit_policy))
         }
         "attach" => {
@@ -358,6 +413,7 @@ fn run_cli() -> Result<i32, String> {
             let mut hold_ms: u64 = 2000;
             let mut release_order = ReleaseOrder::Together;
             let mut gap_ms: u64 = 10;
+            let mut receipt_path: Option<PathBuf> = None;
             let mut as_json = false;
             let mut i = 0;
             while i < rest.len() {
@@ -399,6 +455,10 @@ fn run_cli() -> Result<i32, String> {
                         i += 1;
                         gap_ms = parse_u64_flag("--gap-ms", rest.get(i))?;
                     }
+                    "--receipt" => {
+                        i += 1;
+                        receipt_path = Some(PathBuf::from(rest.get(i).ok_or("missing --receipt")?));
+                    }
                     "--json" => as_json = true,
                     other => return Err(format!("unknown flag for attach: {other}")),
                 }
@@ -427,7 +487,7 @@ fn run_cli() -> Result<i32, String> {
                 );
             };
             let receipt = run_trace(TargetSpec::Attach { pid, duration_ms }, mode)?;
-            emit_receipt(&receipt, as_json);
+            emit_receipt(&receipt, as_json, receipt_path.as_deref())?;
             Ok(0)
         }
         other => Err(format!(

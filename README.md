@@ -88,6 +88,9 @@ Under Linux `yama.ptrace_scope=1`, non-root tracers cannot attach to unrelated r
 ### How should CI or regression scripts handle exit codes?
 Spawn commands (`delay`, `barrier`, `hold`) accept `--exit-policy tool|child|strict` (default `tool`, exiting `0` for backward compatibility). `child` propagates the target exit code (`128 + sig` for signals). `strict` exits `3` if the breakpoint/barrier was `not_triggered`, and otherwise propagates the target exit code—preventing CI from silently passing when a test fails or misses its breakpoint. Every JSON receipt also reports `child_outcome` (`exited_zero`, `exited_nonzero`, `signaled`, or `still_running`) separately from scheduling `verdict` (`triggered` / `not_triggered`).
 
+### How do I keep JSON receipts separate from the child process's stdout?
+Pass `--receipt <FILE>` (on `delay`, `barrier`, `hold`, or `attach`) to write the pretty JSON receipt to `<FILE>` while leaving `stdout` exclusively for the target process. Adding `--json` as well emits the receipt to both `<FILE>` and `stdout`.
+
 ### How does `racepin` prevent false-green test results?
 Every command emits a JSON receipt with `verdict: "triggered"` or `"not_triggered"` alongside `hits_by_slot` and `rendezvous_count`. An exit code of `0` with `verdict: "not_triggered"` means the breakpoint was never reached—fix the target `<LOC>` rather than assuming the code is race-free.
 

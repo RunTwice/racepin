@@ -630,10 +630,26 @@ int main(int argc, char** argv) {
 
     // (a) triggered + child exit 0 -> strict exits 0
     let o_ok = Command::new(racepin_bin())
-        .args(["delay", "--point", "hit_me", "--delay-ms", "1", "--exit-policy", "strict", "--json", "--", bin_s])
+        .args([
+            "delay",
+            "--point",
+            "hit_me",
+            "--delay-ms",
+            "1",
+            "--exit-policy",
+            "strict",
+            "--json",
+            "--",
+            bin_s,
+        ])
         .output()
         .expect("strict ok");
-    assert_eq!(o_ok.status.code(), Some(0), "stdout={}", String::from_utf8_lossy(&o_ok.stdout));
+    assert_eq!(
+        o_ok.status.code(),
+        Some(0),
+        "stdout={}",
+        String::from_utf8_lossy(&o_ok.stdout)
+    );
     let j_ok: Value = serde_json::from_slice(&o_ok.stdout).unwrap();
     assert_eq!(j_ok["verdict"], "triggered");
     assert_eq!(j_ok["child_outcome"], "exited_zero");
@@ -641,10 +657,27 @@ int main(int argc, char** argv) {
     // (b) triggered + child exit 7 -> tool exits 0, child/strict exit 7
     for (policy, want) in [("tool", 0), ("child", 7), ("strict", 7)] {
         let o = Command::new(racepin_bin())
-            .args(["delay", "--point", "hit_me", "--delay-ms", "1", "--exit-policy", policy, "--json", "--", bin_s, "fail"])
+            .args([
+                "delay",
+                "--point",
+                "hit_me",
+                "--delay-ms",
+                "1",
+                "--exit-policy",
+                policy,
+                "--json",
+                "--",
+                bin_s,
+                "fail",
+            ])
             .output()
             .expect("policy fail");
-        assert_eq!(o.status.code(), Some(want), "policy={policy} stdout={}", String::from_utf8_lossy(&o.stdout));
+        assert_eq!(
+            o.status.code(),
+            Some(want),
+            "policy={policy} stdout={}",
+            String::from_utf8_lossy(&o.stdout)
+        );
         let j: Value = serde_json::from_slice(&o.stdout).unwrap();
         assert_eq!(j["verdict"], "triggered");
         assert_eq!(j["child_outcome"], "exited_nonzero");
@@ -654,14 +687,114 @@ int main(int argc, char** argv) {
     // (c) not_triggered + child exit 0 -> tool/child exit 0, strict exits 3
     for (policy, want) in [("tool", 0), ("child", 0), ("strict", 3)] {
         let o = Command::new(racepin_bin())
-            .args(["delay", "--point", "never_called", "--delay-ms", "1", "--exit-policy", policy, "--json", "--", bin_s])
+            .args([
+                "delay",
+                "--point",
+                "never_called",
+                "--delay-ms",
+                "1",
+                "--exit-policy",
+                policy,
+                "--json",
+                "--",
+                bin_s,
+            ])
             .output()
             .expect("policy miss");
-        assert_eq!(o.status.code(), Some(want), "policy={policy} stdout={}", String::from_utf8_lossy(&o.stdout));
+        assert_eq!(
+            o.status.code(),
+            Some(want),
+            "policy={policy} stdout={}",
+            String::from_utf8_lossy(&o.stdout)
+        );
         let j: Value = serde_json::from_slice(&o.stdout).unwrap();
         assert_eq!(j["verdict"], "not_triggered");
         assert_eq!(j["child_outcome"], "exited_zero");
     }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_receipt_file_separates_child_stdout() {
+    let dir = make_temp_dir("receipt_file");
+    let src = r#"
+#include <cstdio>
+__attribute__((noinline)) void hit_me() {
+    asm volatile("" ::: "memory");
+}
+int main() {
+    hit_me();
+    std::printf("CHILD_STDOUT_MARKER\n");
+    std::fflush(stdout);
+    return 0;
+}
+"#;
+    let bin = compile_cpp(&dir, "rp_stdout_bin", src, &[]);
+    let receipt_a = dir.join("nested").join("receipt_a.json");
+    let o_sep = Command::new(racepin_bin())
+        .args([
+            "delay",
+            "--point",
+            "hit_me",
+            "--delay-ms",
+            "1",
+            "--receipt",
+            receipt_a.to_str().unwrap(),
+            "--",
+            bin.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run racepin with --receipt");
+    assert_eq!(
+        o_sep.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&o_sep.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&o_sep.stdout),
+        "CHILD_STDOUT_MARKER\n"
+    );
+    let j_a: Value = serde_json::from_str(&fs::read_to_string(&receipt_a).expect("read receipt_a"))
+        .expect("parse receipt_a");
+    assert_eq!(j_a["verdict"], "triggered");
+    assert_eq!(j_a["child_outcome"], "exited_zero");
+
+    // Passing --receipt AND --json writes both the file and stdout.
+    let receipt_b = dir.join("receipt_b.json");
+    let o_both = Command::new(racepin_bin())
+        .args([
+            "delay",
+            "--point",
+            "hit_me",
+            "--delay-ms",
+            "1",
+            "--receipt",
+            receipt_b.to_str().unwrap(),
+            "--json",
+            "--",
+            bin.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run racepin with --receipt --json");
+    assert_eq!(
+        o_both.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&o_both.stderr)
+    );
+    let stdout_both = String::from_utf8_lossy(&o_both.stdout);
+    assert!(
+        stdout_both.starts_with("CHILD_STDOUT_MARKER\n"),
+        "stdout={stdout_both}"
+    );
+    let json_start = stdout_both.find('{').expect("expected JSON in stdout");
+    let j_out: Value = serde_json::from_str(&stdout_both[json_start..]).expect("parse stdout json");
+    let j_b: Value = serde_json::from_str(&fs::read_to_string(&receipt_b).expect("read receipt_b"))
+        .expect("parse receipt_b");
+    assert_eq!(j_out["verdict"], "triggered");
+    assert_eq!(j_b["verdict"], "triggered");
 
     let _ = fs::remove_dir_all(&dir);
 }
