@@ -5,11 +5,23 @@
   </picture>
 </p>
 
+<p align="center">
+  <strong>English</strong> ·
+  <a href="docs/zh-CN/README.md">简体中文</a> ·
+  <a href="docs/zh-TW/README.md">繁體中文</a> ·
+  <a href="docs/ja/README.md">日本語</a> ·
+  <a href="docs/ko/README.md">한국어</a> ·
+  <a href="docs/es/README.md">Español</a> ·
+  <a href="docs/fr/README.md">Français</a> ·
+  <a href="docs/de/README.md">Deutsch</a> ·
+  <a href="docs/pt-BR/README.md">Português (Brasil)</a>
+</p>
+
 # racepin — Reproduce a Linux race condition without recompiling
 
 `racepin` helps you test a suspected thread interleaving in an existing Linux x86_64 binary. Choose where two threads should meet, set which one resumes first, then check the program's result. You need a hypothesis about where the race happens.
 
-[Release v0.1.3](https://github.com/RunTwice/racepin/releases/tag/v0.1.3) · [CI](https://github.com/RunTwice/racepin/actions/workflows/ci.yml) · [MIT](LICENSE) · [Agent guide](llms.txt) · [Run the example](#quick-start--runnable-examples)
+[Quickstart](https://runtwice.github.io/racepin/) · [Release v0.1.3](https://github.com/RunTwice/racepin/releases/tag/v0.1.3) · [CI](https://github.com/RunTwice/racepin/actions/workflows/ci.yml) · [MIT](LICENSE) · [Agent guide](llms.txt) · [Run the example](#quick-start--runnable-examples)
 
 ## Why did two withdrawals of 80 leave a balance of −60?
 

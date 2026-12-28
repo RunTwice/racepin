@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fcfdfc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#080e1a" media="(prefers-color-scheme: dark)">
+  <title>racepin | Reproduce hidden thread races without recompiling</title>
+  <meta name="description" content="Test a suspected thread interleaving in an existing Linux x86_64 binary using ptrace (PTRACE_SEIZE) and DR0–DR3 hardware breakpoints.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="canonical" href="https://runtwice.github.io/racepin/">
+  <link rel="alternate" hreflang="en" href="https://runtwice.github.io/racepin/">
+  <link rel="alternate" hreflang="zh-CN" href="https://runtwice.github.io/racepin/zh-CN/">
+  <link rel="alternate" hreflang="zh-TW" href="https://runtwice.github.io/racepin/zh-TW/">
+  <link rel="alternate" hreflang="ja" href="https://runtwice.github.io/racepin/ja/">
+  <link rel="alternate" hreflang="ko" href="https://runtwice.github.io/racepin/ko/">
+  <link rel="alternate" hreflang="es" href="https://runtwice.github.io/racepin/es/">
+  <link rel="alternate" hreflang="fr" href="https://runtwice.github.io/racepin/fr/">
+  <link rel="alternate" hreflang="de" href="https://runtwice.github.io/racepin/de/">
+  <link rel="alternate" hreflang="pt-BR" href="https://runtwice.github.io/racepin/pt-BR/">
+  <link rel="alternate" hreflang="x-default" href="https://runtwice.github.io/racepin/">
+  <meta property="og:title" content="racepin | Reproduce hidden thread races without recompiling">
+  <meta property="og:description" content="Two withdrawals of 80 pass five native runs. racepin coordinates both threads at DR0–DR3 and separates scheduling verdict from program failure.">
+  <meta property="og:url" content="https://runtwice.github.io/racepin/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="zh_TW">
+  <meta property="og:locale:alternate" content="ja_JP">
+  <meta property="og:locale:alternate" content="ko_KR">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="fr_FR">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:image" content="https://runtwice.github.io/racepin/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="racepin | Reproduce hidden thread races without recompiling">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://runtwice.github.io/racepin/og-image.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-copy="Copy" data-copied="Copied" data-copy-fallback="Select text to copy">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="./"><picture><source media="(prefers-color-scheme: dark)" srcset="logo-dark.svg"><img src="logo-light.svg" width="145" height="32" alt="racepin"></picture></a>
+    <nav aria-label="Main">
+      <a href="#start">Quickstart</a>
+      <a href="#commands">Commands</a>
+      <a href="#results">Receipts</a>
+      <a href="#examples">Examples</a>
+      <a href="https://github.com/RunTwice/racepin">GitHub <span aria-hidden="true">↗</span></a>
+      <details class="lang-menu">
+        <summary aria-label="Select language"><svg viewBox="0 0 24 24" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>English</span><span class="caret" aria-hidden="true">▾</span></summary>
+        <div class="lang-list">
+          <a href="./" hreflang="en" lang="en" aria-current="page">English</a>
+          <a href="zh-CN/" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+          <a href="zh-TW/" hreflang="zh-TW" lang="zh-TW">繁體中文</a>
+          <a href="ja/" hreflang="ja" lang="ja">日本語</a>
+          <a href="ko/" hreflang="ko" lang="ko">한국어</a>
+          <a href="es/" hreflang="es" lang="es">Español</a>
+          <a href="fr/" hreflang="fr" lang="fr">Français</a>
+          <a href="de/" hreflang="de" lang="de">Deutsch</a>
+          <a href="pt-BR/" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a>
+        </div>
+      </details>
+    </nav>
+  </header>
+  <main id="main">
+    <div class="hero wrap">
+      <div>
+        <p class="label">RunTwice / <a href="https://github.com/RunTwice/racepin/releases/tag/v0.1.3">v0.1.3</a></p>
+        <h1>Reproduce hidden races <span>without recompiling.</span></h1>
+        <p class="intro">A check-then-act bug can pass five native runs in a row and still overdraw in production. racepin pauses two threads at hardware breakpoints (DR0–DR3) so you can force a suspected interleaving without root or source edits.</p>
+        <a class="cta" href="#start">Install v0.1.3 <span aria-hidden="true">↓</span></a>
+        <a class="secondary" href="https://github.com/RunTwice/racepin/blob/main/README.md">View README <span aria-hidden="true">↗</span></a>
+      </div>
+      <figure>
+        <div class="file"><span>bank_race</span><span>PTRACE_SEIZE · DR0–DR3</span></div>
+        <div class="table-scroll">
+        <table>
+          <caption>Two withdrawals of 80 from a balance of 100</caption>
+          <thead>
+            <tr><th scope="col">Run</th><th scope="col">Evidence</th><th scope="col">Exit</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Native (5 runs)</th><td>0/5 fail (hidden)</td><td>0</td></tr>
+            <tr class="boundary"><th scope="row">barrier b-first</th><td class="v-fail">OVERDRAFT_BUG (-60)</td><td class="v-fail">42</td></tr>
+            <tr><th scope="row">Receipt verdict</th><td class="v-pass">triggered · hits: 2</td><td class="v-info">1 rendezvous</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <figcaption>triggered proves the chosen window ran. Whether the program broke—and whether other schedules are safe—must be checked separately.</figcaption>
+      </figure>
+    </div>
+
+    <section class="wrap columns" id="start">
+      <div>
+        <p class="label">Quickstart</p>
+        <h2>Static musl binary or Cargo</h2>
+        <p>Verify the SHA-256 checksum on Linux x86_64 with permission to trace your own child processes.</p>
+      </div>
+      <div>
+        <pre><code>pkg=racepin-v0.1.3-x86_64-unknown-linux-musl
+url=https://github.com/RunTwice/racepin/releases/download/v0.1.3
+curl -fLO "$url/$pkg.tar.gz" && curl -fLO "$url/$pkg.tar.gz.sha256"
+sha256sum -c "$pkg.tar.gz.sha256" && tar -xzf "$pkg.tar.gz"
+install -Dm755 "$pkg/racepin" "$HOME/.local/bin/racepin"</code></pre>
+        <p>Examples target v0.1.3. On main, --receipt, --exit-policy and child_outcome are also available.</p>
+        <details>
+          <summary>Run the bundled bank example</summary>
+          <p>Requires Git, Bash, Python 3 and g++ with C++17 support:</p>
+          <pre><code>git clone --depth 1 --branch v0.1.3 https://github.com/RunTwice/racepin.git
+cd racepin
+bash examples/01-cpp-check-then-act/run.sh</code></pre>
+        </details>
+      </div>
+    </section>
+
+    <section class="wrap" id="commands">
+      <p class="label">Commands</p>
+      <h2>Five focused primitives</h2>
+      <div class="guide">
+        <code>racepin symbols</code>
+        <div>
+          <h3>Find locations in an existing binary</h3>
+          <p>List mangled or demangled C++/Rust symbols from ELF and DWARF debug info.</p>
+        </div>
+      </div>
+      <div class="guide">
+        <code>racepin barrier</code>
+        <div>
+          <h3>Coordinate two threads at a rendezvous</h3>
+          <p>Pause Thread A and Thread B at DR0–DR3 and control which resumes first.</p>
+        </div>
+      </div>
+      <div class="guide">
+        <code>racepin delay</code>
+        <div>
+          <h3>Widen one timing window</h3>
+          <p>Insert a deterministic pause at a single symbol or file:line location (PIE and non-PIE).</p>
+        </div>
+      </div>
+      <div class="guide">
+        <code>racepin hold</code>
+        <div>
+          <h3>Coordinate with a separate process</h3>
+          <p>Wait for ready.json, trigger a colliding external request, then release via a control file.</p>
+        </div>
+      </div>
+      <div class="guide">
+        <code>racepin attach</code>
+        <div>
+          <h3>Observe a running process</h3>
+          <p>Available where host and container ptrace policies permit attaching.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap columns" id="results">
+      <div>
+        <p class="label">Reading receipts</p>
+        <h2>Separate scheduling from failure</h2>
+        <p>Never treat exit 0 alone as proof that a race is gone. Check both the scheduling verdict and the program invariant.</p>
+      </div>
+      <dl>
+        <dt>triggered</dt>
+        <dd>Both selected points fired (verify hits_by_slot and rendezvous_count).</dd>
+        <dt>not_triggered</dt>
+        <dd>The requested schedule was never tested. On main, --exit-policy strict exits 3.</dd>
+        <dt>child_outcome (main)</dt>
+        <dd>Reports exited_zero, exited_nonzero, signaled or still_running separately from verdict.</dd>
+      </dl>
+    </section>
+
+    <section class="wrap" id="examples">
+      <p class="label">Worked examples</p>
+      <h2>Two deterministic race demos</h2>
+      <p>Walk through the withdrawal overdraft and cross-process hold scripts.</p>
+      <div class="cases">
+        <a href="https://github.com/RunTwice/racepin/blob/main/examples/01-cpp-check-then-act/README.md">
+          <span>racepin / barrier</span>Why did two withdrawals of 80 leave a balance of −60?
+        </a>
+        <a href="https://github.com/RunTwice/racepin/blob/main/examples/02-cross-process-hold/README.md">
+          <span>racepin / hold</span>Pause a worker and coordinate an external collision
+        </a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <strong>Once to reproduce. Twice to verify.</strong>
+    <nav aria-label="Project resources">
+      <a href="https://github.com/RunTwice/racepin/releases">Releases</a>
+      <a href="https://github.com/RunTwice/racepin/blob/main/llms.txt">Agent reference</a>
+      <a href="https://github.com/RunTwice/.github/blob/main/CONTRIBUTING.md">Contributing</a>
+      <a href="https://github.com/RunTwice/racepin/issues">Issues</a>
+      <a href="https://github.com/RunTwice/racepin/blob/main/LICENSE">MIT</a>
+    </nav>
+  </footer>
+  <script>
+    const bodyData = document.body.dataset;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      document.querySelectorAll('pre').forEach((block) => {
+        const button = document.createElement('button');
+        button.textContent = bodyData.copy || 'Copy';
+        button.setAttribute('aria-live', 'polite');
+        button.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(block.querySelector('code').textContent);
+            button.textContent = bodyData.copied || 'Copied';
+          } catch {
+            button.textContent = bodyData.copyFallback || 'Select text to copy';
+          }
+          setTimeout(() => { button.textContent = bodyData.copy || 'Copy'; }, 2200);
+        });
+        block.prepend(button);
+      });
+    }
+    const langMenu = document.querySelector('.lang-menu');
+    if (langMenu) {
+      document.addEventListener('click', (e) => {
+        if (langMenu.open && !langMenu.contains(e.target)) langMenu.open = false;
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && langMenu.open) {
+          langMenu.open = false;
+          langMenu.querySelector('summary').focus();
+        }
+      });
+      langMenu.querySelectorAll('.lang-list a').forEach((link) => {
+        link.addEventListener('click', () => {
+          if (location.hash) {
+            link.setAttribute('href', link.getAttribute('href').split('#')[0] + location.hash);
+          }
+        });
+      });
+    }
+  </script>
+</body>
+</html>

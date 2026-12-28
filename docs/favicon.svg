@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="racepin">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#0f172a"/>
+  <circle cx="32" cy="24" r="8.5" fill="none" stroke="#fb923c" stroke-width="4.8"/>
+  <path d="M32 33v14" stroke="#38bdf8" stroke-width="4.8" stroke-linecap="round"/>
+  <path d="M16 48h32" stroke="#34d399" stroke-width="4.8" stroke-linecap="round"/>
+</svg>
