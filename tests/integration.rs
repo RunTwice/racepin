@@ -798,3 +798,106 @@ int main() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn multilingual_readme_and_static_site_contract() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let base = "https://runtwice.github.io/racepin/";
+    let locales = [
+        "en", "zh-CN", "zh-TW", "ja", "ko", "es", "fr", "de", "pt-BR",
+    ];
+    let urls: Vec<(&str, String)> = locales
+        .iter()
+        .map(|loc| {
+            let url = if *loc == "en" {
+                base.to_string()
+            } else {
+                format!("{base}{loc}/")
+            };
+            (*loc, url)
+        })
+        .collect();
+
+    for (loc, url) in &urls {
+        let readme = if *loc == "en" {
+            root.join("README.md")
+        } else {
+            root.join(format!("docs/{loc}/README.md"))
+        };
+        let rtext = fs::read_to_string(&readme).expect("read README");
+        for other in &locales {
+            if other == loc {
+                continue;
+            }
+            let expected = if *loc == "en" {
+                format!("docs/{other}/README.md")
+            } else if *other == "en" {
+                "../../README.md".to_string()
+            } else {
+                format!("../{other}/README.md")
+            };
+            assert!(
+                rtext.contains(&format!("href=\"{expected}\"")),
+                "{} missing link to {other}",
+                readme.display()
+            );
+        }
+
+        let html = if *loc == "en" {
+            root.join("docs/index.html")
+        } else {
+            root.join(format!("docs/{loc}/index.html"))
+        };
+        let htext = fs::read_to_string(&html).expect("read html");
+        assert!(htext.contains(&format!("lang=\"{loc}\"")));
+        assert!(htext.contains(&format!("<link rel=\"canonical\" href=\"{url}\">")));
+        assert!(htext.contains("class=\"lang-menu\""));
+        assert!(htext.contains("property=\"og:image\""));
+        assert!(htext.contains("name=\"twitter:card\" content=\"summary_large_image\""));
+        assert!(htext.contains("class=\"table-scroll\""));
+        for (alt_loc, alt_url) in &urls {
+            assert!(htext.contains(&format!(
+                "<link rel=\"alternate\" hreflang=\"{alt_loc}\" href=\"{alt_url}\">"
+            )));
+        }
+        assert!(htext.contains(&format!(
+            "<link rel=\"alternate\" hreflang=\"x-default\" href=\"{base}\">"
+        )));
+        let prefix = if *loc == "en" { "" } else { "../" };
+        for asset in [
+            "style.css",
+            "logo-light.svg",
+            "logo-dark.svg",
+            "favicon.svg",
+            "og-image.png",
+        ] {
+            let p = html.parent().unwrap().join(format!("{prefix}{asset}"));
+            assert!(p.is_file(), "missing asset {}", p.display());
+        }
+        assert!(htext.contains(&format!("srcset=\"{prefix}logo-dark.svg\"")));
+    }
+
+    let css = fs::read_to_string(root.join("docs/style.css")).expect("read style.css");
+    for needle in [
+        "RunTwice Design Language v1.0.0",
+        "#0f172a",
+        "prefers-color-scheme: dark",
+        "#080e1a",
+        "--rt-accent: #006b5b",
+    ] {
+        assert!(css.contains(needle), "style.css missing {needle}");
+    }
+
+    let og = fs::read(root.join("docs/og-image.png")).expect("read og-image.png");
+    assert!(og.starts_with(b"\x89PNG\r\n\x1a\n"));
+    let w = u32::from_be_bytes(og[16..20].try_into().unwrap());
+    let h = u32::from_be_bytes(og[20..24].try_into().unwrap());
+    assert_eq!((w, h), (1200, 630));
+
+    let sitemap = fs::read_to_string(root.join("docs/sitemap.xml")).expect("read sitemap.xml");
+    for (_, url) in &urls {
+        assert!(sitemap.contains(&format!("<loc>{url}</loc>")));
+    }
+    let robots = fs::read_to_string(root.join("docs/robots.txt")).expect("read robots.txt");
+    assert!(robots.contains(&format!("Sitemap: {base}sitemap.xml")));
+}

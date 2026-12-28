@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fcfdfc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#080e1a" media="(prefers-color-scheme: dark)">
+  <title>racepin — 재컴파일 없이 Linux 레이스 컨디션 재현</title>
+  <meta name="description" content="racepin은 기존 Linux x86_64 바이너리에서 의심되는 스레드 인터리빙을 검증합니다. 두 스레드가 만날 지점과 먼저 재개할 스레드를 지정하고 결과를 확인하세요.">
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="canonical" href="https://runtwice.github.io/racepin/ko/">
+  <link rel="alternate" hreflang="en" href="https://runtwice.github.io/racepin/">
+  <link rel="alternate" hreflang="zh-CN" href="https://runtwice.github.io/racepin/zh-CN/">
+  <link rel="alternate" hreflang="zh-TW" href="https://runtwice.github.io/racepin/zh-TW/">
+  <link rel="alternate" hreflang="ja" href="https://runtwice.github.io/racepin/ja/">
+  <link rel="alternate" hreflang="ko" href="https://runtwice.github.io/racepin/ko/">
+  <link rel="alternate" hreflang="es" href="https://runtwice.github.io/racepin/es/">
+  <link rel="alternate" hreflang="fr" href="https://runtwice.github.io/racepin/fr/">
+  <link rel="alternate" hreflang="de" href="https://runtwice.github.io/racepin/de/">
+  <link rel="alternate" hreflang="pt-BR" href="https://runtwice.github.io/racepin/pt-BR/">
+  <link rel="alternate" hreflang="x-default" href="https://runtwice.github.io/racepin/">
+  <meta property="og:title" content="racepin — 재컴파일 없이 Linux 레이스 컨디션 재현">
+  <meta property="og:description" content="racepin은 기존 Linux x86_64 바이너리에서 의심되는 스레드 인터리빙을 검증합니다. 두 스레드가 만날 지점과 먼저 재개할 스레드를 지정하고 결과를 확인하세요.">
+  <meta property="og:url" content="https://runtwice.github.io/racepin/ko/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="zh_TW">
+  <meta property="og:locale:alternate" content="ja_JP">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="fr_FR">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:image" content="https://runtwice.github.io/racepin/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="racepin — 재컴파일 없이 Linux 레이스 컨디션 재현">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://runtwice.github.io/racepin/og-image.png">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body data-copy="복사" data-copied="복사됨" data-copy-fallback="선택해서 복사">
+  <a class="skip" href="#main">본문 건너뛰기</a>
+  <header class="wrap">
+    <a class="brand" href="./"><picture><source media="(prefers-color-scheme: dark)" srcset="../logo-dark.svg"><img src="../logo-light.svg" width="145" height="32" alt="racepin"></picture></a>
+    <nav aria-label="메인">
+      <a href="#start">빠른 시작</a>
+      <a href="#commands">명령어</a>
+      <a href="#results">영수증</a>
+      <a href="#examples">예제</a>
+      <a href="https://github.com/RunTwice/racepin">GitHub <span aria-hidden="true">↗</span></a>
+      <details class="lang-menu">
+        <summary aria-label="Select language"><svg viewBox="0 0 24 24" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>한국어</span><span class="caret" aria-hidden="true">▾</span></summary>
+        <div class="lang-list">
+          <a href="../" hreflang="en" lang="en">English</a>
+          <a href="../zh-CN/" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+          <a href="../zh-TW/" hreflang="zh-TW" lang="zh-TW">繁體中文</a>
+          <a href="../ja/" hreflang="ja" lang="ja">日本語</a>
+          <a href="./" hreflang="ko" lang="ko" aria-current="page">한국어</a>
+          <a href="../es/" hreflang="es" lang="es">Español</a>
+          <a href="../fr/" hreflang="fr" lang="fr">Français</a>
+          <a href="../de/" hreflang="de" lang="de">Deutsch</a>
+          <a href="../pt-BR/" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a>
+        </div>
+      </details>
+    </nav>
+  </header>
+  <main id="main">
+    <div class="hero wrap">
+      <div>
+        <p class="label">RunTwice / <a href="https://github.com/RunTwice/racepin/releases/tag/v0.1.3">v0.1.3</a></p>
+        <h1>숨은 레이스 재현 <span>재컴파일 없이.</span></h1>
+        <p class="intro">racepin은 기존 Linux x86_64 바이너리에서 의심되는 스레드 인터리빙을 검증합니다. 두 스레드가 만날 지점과 먼저 재개할 스레드를 지정하고 결과를 확인하세요.</p>
+        <a class="cta" href="#start">v0.1.3 설치 <span aria-hidden="true">↓</span></a>
+        <a class="secondary" href="https://github.com/RunTwice/racepin/blob/main/docs/ko/README.md">README 보기 <span aria-hidden="true">↗</span></a>
+      </div>
+      <figure>
+        <div class="file"><span>bank_race</span><span>PTRACE_SEIZE · DR0–DR3</span></div>
+        <div class="table-scroll">
+        <table>
+          <caption>잔액 100에서 80 출금 2회</caption>
+          <thead>
+            <tr><th scope="col">실행</th><th scope="col">증거</th><th scope="col">종료</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">기본 (5회)</th><td>0/5 실패 (숨김)</td><td>0</td></tr>
+            <tr class="boundary"><th scope="row">barrier b-first</th><td class="v-fail">OVERDRAFT_BUG (-60)</td><td class="v-fail">42</td></tr>
+            <tr><th scope="row">영수증 판정</th><td class="v-pass">triggered · hits: 2</td><td class="v-info">1회 합류</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <figcaption>triggered는 지정 구간 실행만 증명하며 불변량 위반과 미검증 스케줄은 별도 확인해야 합니다.</figcaption>
+      </figure>
+    </div>
+
+    <section class="wrap columns" id="start">
+      <div>
+        <p class="label">빠른 시작</p>
+        <h2>정적 musl 바이너리 또는 Cargo</h2>
+        <p>Linux x86_64에서 SHA-256 검증 후 설치하세요.</p>
+      </div>
+      <div>
+        <pre><code>pkg=racepin-v0.1.3-x86_64-unknown-linux-musl
+url=https://github.com/RunTwice/racepin/releases/download/v0.1.3
+curl -fLO "$url/$pkg.tar.gz" && curl -fLO "$url/$pkg.tar.gz.sha256"
+sha256sum -c "$pkg.tar.gz.sha256" && tar -xzf "$pkg.tar.gz"
+install -Dm755 "$pkg/racepin" "$HOME/.local/bin/racepin"</code></pre>
+        <p>예제는 v0.1.3 기준이며 main은 --receipt, --exit-policy, child_outcome을 추가 제공합니다.</p>
+        <details>
+          <summary>내장 은행 예제 실행</summary>
+          <p>Git, Bash, Python 3 및 C++17 지원 g++가 필요합니다:</p>
+          <pre><code>git clone --depth 1 --branch v0.1.3 https://github.com/RunTwice/racepin.git
+cd racepin
+bash examples/01-cpp-check-then-act/run.sh</code></pre>
+        </details>
+      </div>
+    </section>
+
+    <section class="wrap" id="commands">
+      <p class="label">명령어</p>
+      <h2>5가지 핵심 프리미티브</h2>
+      <div class="guide">
+        <code>racepin symbols</code>
+        <div>
+          <h3>기존 바이너리 위치 탐색</h3>
+          <p>ELF 및 DWARF 정보에서 C++/Rust 심볼을 조회합니다.</p>
+        </div>
+      </div>
+      <div class="guide">
+        <code>racepin barrier</code>
+        <div>
+          <h3>두 스레드 합류점 조율</h3>
+          <p>DR0–DR3로 A/B를 멈추고 먼저 재개할 스레드를 지정합니다.</p>
+        </div>
+      </div>
+      <div class="guide">
+        <code>racepin delay</code>
+        <div>
+          <h3>단일 타이밍 윈도우 확장</h3>
+          <p>PIE / 비-PIE 바이너리의 심볼 또는 file:line에 지연을 주입합니다.</p>
+        </div>
+      </div>
+      <div class="guide">
+        <code>racepin hold</code>
+        <div>
+          <h3>별도 프로세스와 조율</h3>
+          <p>ready.json 대기 후 충돌 요청을 보내고 제어 파일로 해제합니다.</p>
+        </div>
+      </div>
+      <div class="guide">
+        <code>racepin attach</code>
+        <div>
+          <h3>실행 중 프로세스 관찰</h3>
+          <p>호스트/컨테이너 ptrace 정책이 허용할 때 사용 가능합니다.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap columns" id="results">
+      <div>
+        <p class="label">영수증 읽기</p>
+        <h2>스케줄링과 실패를 분리하세요</h2>
+        <p>종료 코드 0만으로 레이스가 사라졌다고 판단하지 마세요. verdict와 불변량을 함께 확인하세요.</p>
+      </div>
+      <dl>
+        <dt>triggered</dt>
+        <dd>선택한 지점이 실제로 발동했습니다(hits_by_slot, rendezvous_count 확인).</dd>
+        <dt>not_triggered</dt>
+        <dd>요청한 스케줄이 실행되지 않았습니다. main의 --exit-policy strict는 3을 반환합니다.</dd>
+        <dt>child_outcome (main)</dt>
+        <dd>verdict와 별도로 exited_zero, exited_nonzero, signaled, still_running 보고.</dd>
+      </dl>
+    </section>
+
+    <section class="wrap" id="examples">
+      <p class="label">예제</p>
+      <h2>2가지 결정론적 레이스 데모</h2>
+      <p>과다 인출 및 프로세스 간 hold 스크립트를 확인하세요.</p>
+      <div class="cases">
+        <a href="https://github.com/RunTwice/racepin/blob/main/examples/01-cpp-check-then-act/README.md">
+          <span>racepin / barrier</span>왜 80 출금 두 번으로 잔액이 −60이 될까요?
+        </a>
+        <a href="https://github.com/RunTwice/racepin/blob/main/examples/02-cross-process-hold/README.md">
+          <span>racepin / hold</span>워커를 일시 정지하고 외부 충돌 조율
+        </a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <strong>Once to reproduce. Twice to verify.</strong>
+    <nav aria-label="Project resources">
+      <a href="https://github.com/RunTwice/racepin/releases">릴리스</a>
+      <a href="https://github.com/RunTwice/racepin/blob/main/llms.txt">Agent 참조</a>
+      <a href="https://github.com/RunTwice/.github/blob/main/CONTRIBUTING.md">기여</a>
+      <a href="https://github.com/RunTwice/racepin/issues">Issues</a>
+      <a href="https://github.com/RunTwice/racepin/blob/main/LICENSE">MIT</a>
+    </nav>
+  </footer>
+  <script>
+    const bodyData = document.body.dataset;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      document.querySelectorAll('pre').forEach((block) => {
+        const button = document.createElement('button');
+        button.textContent = bodyData.copy || 'Copy';
+        button.setAttribute('aria-live', 'polite');
+        button.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(block.querySelector('code').textContent);
+            button.textContent = bodyData.copied || 'Copied';
+          } catch {
+            button.textContent = bodyData.copyFallback || 'Select text to copy';
+          }
+          setTimeout(() => { button.textContent = bodyData.copy || 'Copy'; }, 2200);
+        });
+        block.prepend(button);
+      });
+    }
+    const langMenu = document.querySelector('.lang-menu');
+    if (langMenu) {
+      document.addEventListener('click', (e) => {
+        if (langMenu.open && !langMenu.contains(e.target)) langMenu.open = false;
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && langMenu.open) {
+          langMenu.open = false;
+          langMenu.querySelector('summary').focus();
+        }
+      });
+      langMenu.querySelectorAll('.lang-list a').forEach((link) => {
+        link.addEventListener('click', () => {
+          if (location.hash) {
+            link.setAttribute('href', link.getAttribute('href').split('#')[0] + location.hash);
+          }
+        });
+      });
+    }
+  </script>
+</body>
+</html>
